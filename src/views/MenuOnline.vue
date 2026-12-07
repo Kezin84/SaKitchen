@@ -156,7 +156,7 @@
                   </template>
                 </div>
                 <div class="suggest-price">
-                  {{ formatPrice(finalPrice(m), m.Don_vi_tien_te) }}
+                  {{ formatItemPrice(m) }}
                 </div>
               </div>
             </button>
@@ -844,7 +844,7 @@
                 </template>
               </div>
               <div class="suggest-price">
-                {{ formatPrice(finalPrice(m), m.Don_vi_tien_te) }}
+                {{ formatItemPrice(m) }}
               </div>
             </div>
           </button>
@@ -1181,7 +1181,7 @@
                 <div class="card-meta-row">
                   <div class="price-row price-discount">
                     <span class="price" :class="{ 'is-sale-price': isDiscount(entry.item) }">
-                      {{ formatPrice(finalPrice(entry.item), entry.item.Don_vi_tien_te) }}<span v-if="entry.item.Dvt" class="unit">/{{ entry.item.Dvt }}</span>
+                      {{ formatItemPrice(entry.item) }}<span v-if="entry.item.Dvt" class="unit">/{{ entry.item.Dvt }}</span>
                     </span>
 
                     <span
@@ -1406,7 +1406,7 @@
                     {{ formatPrice(item.Gia_ban, item.Don_vi_tien_te) }}
                   </span>
                   <div class="mb-price-line">
-                    <strong class="mb-price">{{ formatPrice(finalPrice(item), item.Don_vi_tien_te) }}</strong>
+                    <strong class="mb-price">{{ formatItemPrice(item) }}</strong>
                     <span v-if="item.Dvt" class="mb-unit">/{{ item.Dvt }}</span>
                   </div>
                 </div>
@@ -1853,13 +1853,17 @@
 
         <div class="dp-price-row">
           <span class="dp-price-current" :class="{ 'is-sale': isDiscount(selectedItem) }">
-            {{ formatPrice(finalPrice(selectedItem), selectedItem.Don_vi_tien_te) }}
+            {{ formatItemPrice(selectedItem) }}
           </span>
           <span v-if="selectedItem.Dvt" class="dp-price-unit">/ {{ selectedItem.Dvt }}</span>
           <span v-if="isDiscount(selectedItem)" class="dp-price-old">
             {{ formatPrice(selectedItem.Gia_ban, selectedItem.Don_vi_tien_te) }}
           </span>
         </div>
+        <p v-if="hasPriceRange(selectedItem)" class="dp-range-hint">
+          <i class="ri-information-line"></i>
+          <span>{{ getPriceRangeHintText(selectedItem) }}</span>
+        </p>
 
         <div v-if="selectedProductVariants.length" class="dp-variant-group">
           <div class="dp-variant-label">{{ $t('menu.chooseVariant') }}</div>
@@ -1876,7 +1880,7 @@
               @click="switchDetailVariant(v.item)"
             >
               <span class="dvp-name">{{ v.label }}</span>
-              <span class="dvp-price">{{ formatPrice(finalPrice(v.item), v.item.Don_vi_tien_te) }}</span>
+              <span class="dvp-price">{{ formatItemPrice(v.item) }}</span>
             </button>
           </div>
         </div>
@@ -1993,7 +1997,7 @@
               <div class="dp-rel-info">
                 <div class="dp-rel-name">{{ rel.Ten_hang }}</div>
                 <div class="dp-rel-price">
-                  {{ formatPrice(finalPrice(rel), rel.Don_vi_tien_te) }}
+                  {{ formatItemPrice(rel) }}
                 </div>
               </div>
             </a>
@@ -2396,6 +2400,10 @@
                 <i class="ri-fullscreen-line"></i>
               </button>
             </div>
+            <p v-if="showCartPriceRangeNote" class="cart-range-note">
+              <i class="ri-information-line" aria-hidden="true"></i>
+              <span>{{ cartPriceRangeNote }}</span>
+            </p>
           </div>
 
           <!-- 4. CHECKLIST ƯU ĐÃI DỌC (NGAY BÊN DƯỚI HÀNG TỔNG CỘNG TRONG SIDEBAR) -->
@@ -3178,7 +3186,7 @@
 
           <div class="dp-price-row">
             <span class="dp-price-current" :class="{ 'is-sale': isDiscount(selectedItem) }">
-              {{ formatPrice(finalPrice(selectedItem), selectedItem.Don_vi_tien_te) }}
+              {{ formatItemPrice(selectedItem) }}
             </span>
             <span v-if="selectedItem.Dvt" class="dp-price-unit">
               / {{ selectedItem.Dvt }}
@@ -3187,6 +3195,10 @@
               {{ formatPrice(selectedItem.Gia_ban, selectedItem.Don_vi_tien_te) }}
             </span>
           </div>
+          <p v-if="hasPriceRange(selectedItem)" class="dp-range-hint">
+            <i class="ri-information-line"></i>
+            <span>{{ getPriceRangeHintText(selectedItem) }}</span>
+          </p>
 
           <div v-if="selectedProductVariants.length" class="dp-variant-group">
             <div class="dp-variant-label">{{ $t('menu.chooseVariant') }}</div>
@@ -3203,7 +3215,7 @@
                 @click="switchDetailVariant(v.item)"
               >
                 <span class="dvp-name">{{ v.label }}</span>
-                <span class="dvp-price">{{ formatPrice(finalPrice(v.item), v.item.Don_vi_tien_te) }}</span>
+                <span class="dvp-price">{{ formatItemPrice(v.item) }}</span>
               </button>
             </div>
           </div>
@@ -3362,7 +3374,7 @@
             <div class="dp-rel-info">
               <div class="dp-rel-name">{{ rel.Ten_hang }}</div>
               <div class="dp-rel-price">
-                {{ formatPrice(finalPrice(rel), rel.Don_vi_tien_te) }}
+                {{ formatItemPrice(rel) }}
               </div>
             </div>
           </a>
@@ -4307,6 +4319,10 @@
               <span>{{ $t('cart.total') }}</span>
               <strong>{{ formatPrice(customerPayableTotal, cartCurrency) }}</strong>
             </div>
+            <p v-if="showCartPriceRangeNote" class="cart-range-note">
+              <i class="ri-information-line" aria-hidden="true"></i>
+              <span>{{ cartPriceRangeNote }}</span>
+            </p>
           </div>
         </section>
 
@@ -5360,6 +5376,10 @@
               <span>{{ $t('cart.total') }}</span>
               <strong>{{ formatPrice(customerPayableTotal, cartCurrency) }}</strong>
             </div>
+            <p v-if="showCartPriceRangeNote" class="cart-range-note">
+              <i class="ri-information-line" aria-hidden="true"></i>
+              <span>{{ cartPriceRangeNote }}</span>
+            </p>
           </div>
 
           <div
@@ -10367,6 +10387,66 @@ function formatPrice(value, currency) {
   const price = Number(value || 0).toLocaleString('vi-VN')
   return currency ? `${price} ${currency}` : price
 }
+
+function hasPriceRange(m) {
+  if (!m || isDiscount(m)) return false
+  const low = Number(m.Gia_ban_tu || 0)
+  const high = Number(m.Gia_ban || 0)
+  return Number.isFinite(low) && Number.isFinite(high) && low > 0 && low < high
+}
+
+function formatItemPrice(m) {
+  if (!m) return ''
+  if (hasPriceRange(m)) {
+    const low = Number(m.Gia_ban_tu).toLocaleString('vi-VN')
+    const high = Number(m.Gia_ban).toLocaleString('vi-VN')
+    const cur = m.Don_vi_tien_te || ''
+    return cur ? `${low} - ${high} ${cur}` : `${low} - ${high}`
+  }
+  return formatPrice(finalPrice(m), m.Don_vi_tien_te)
+}
+
+function getPriceRangeHintText(m) {
+  const highText = formatPrice(finalPrice(m), m?.Don_vi_tien_te)
+  const lang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  if (lang === 'en') {
+    return `Market price varies daily · Cart estimates at upper bound (${highText})`
+  }
+  if (lang === 'zh-CN') {
+    return `市场鲜货随行就市 · 购物车按高价预估（${highText}）`
+  }
+  if (lang === 'fil') {
+    return `Nagbabago ang presyo sa palengke · Tinatantya sa mas mataas (${highText})`
+  }
+  if (lang === 'ko') {
+    return `시장 시세에 따라 변동 · 장바구니 상한가 임시 계산 (${highText})`
+  }
+  return `Giá chợ thay đổi theo ngày · Giỏ hàng tạm tính mức cao (${highText})`
+}
+
+const showCartPriceRangeNote = computed(() => {
+  if (!cartItems.value.some((item) => hasPriceRange(item))) return false
+  if (activeOrderId.value && liveOrderData.value?.meta?.Synced_by_admin) return false
+  if (liveStatus.value === 'Hoàn thành' || liveStatus.value === 'Đã hủy') return false
+  return true
+})
+
+const cartPriceRangeNote = computed(() => {
+  const lang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  if (lang === 'en') {
+    return 'Includes market-priced items — estimated at upper bound, final total confirmed after weighing'
+  }
+  if (lang === 'zh-CN') {
+    return '含时价鲜货 — 暂按高价预估，实际称重后确认最终金额'
+  }
+  if (lang === 'fil') {
+    return 'May item na nagbabago ang presyo — tinatantya sa mas mataas, kukumpirmahin matapos timbangin'
+  }
+  if (lang === 'ko') {
+    return '시세 품목 포함 — 상한가 임시 계산, 실측 후 최종 금액 안내'
+  }
+  return 'Đơn có món thời giá — tạm tính mức cao, quán cân thực tế báo lại sau'
+})
 
 function startBannerAuto() {
   stopBannerAuto()
@@ -26011,6 +26091,41 @@ const hasSale = computed(() =>
 }
 
 /* ===== STOREFRONT BOTTOM SEO H1 & INTRO BOX ===== */
+.dp-range-hint {
+  margin: -4px 0 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--sa-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dp-range-hint i {
+  color: var(--sa-accent);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.cart-range-note {
+  margin: 6px 0 0;
+  padding-top: 6px;
+  border-top: 1px dashed var(--sa-border);
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--sa-muted);
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+}
+
+.cart-range-note i {
+  color: var(--sa-accent);
+  font-size: 13px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
 .sa-plain-link {
   color: inherit;
   text-decoration: none;

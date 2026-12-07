@@ -435,8 +435,16 @@ function formatDishPrice(dish) {
   if (!dish) return ''
   const sale = Number(dish.Gia_Giam || 0)
   const base = Number(dish.Gia_ban || 0)
-  const finalVal = sale > 0 && sale < base ? sale : base
+  const from = Number(dish.Gia_ban_tu || 0)
+  const isSale = sale > 0 && sale < base
   const cur = String(dish.Don_vi_tien_te || 'P').trim()
+  if (!isSale && from > 0 && from < base) {
+    if (cur.toUpperCase() === 'VND' || cur === 'đ') {
+      return `${from.toLocaleString('en-US')} - ${base.toLocaleString('en-US')}đ`
+    }
+    return `${from.toLocaleString('en-US')} - ${base.toLocaleString('en-US')} ${cur}`
+  }
+  const finalVal = isSale ? sale : base
   if (cur.toUpperCase() === 'VND' || cur === 'đ') return `${finalVal.toLocaleString('en-US')}đ`
   return `${finalVal.toLocaleString('en-US')} ${cur}`
 }

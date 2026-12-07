@@ -3169,6 +3169,13 @@ async function nhapHangHoa(body) {
         }
       }
 
+      if (item.Gia_ban_tu !== undefined) {
+        existing.row.Gia_ban_tu =
+          item.Gia_ban_tu === '' || item.Gia_ban_tu === null || n(item.Gia_ban_tu) <= 0
+            ? ''
+            : n(item.Gia_ban_tu)
+      }
+
       if (item.Badge !== undefined) {
         existing.row.Badge = s(item.Badge).trim()
       }
@@ -3205,6 +3212,10 @@ async function nhapHangHoa(body) {
       Dvt: s(item.Dvt),
       Gia_goc: n(item.Gia_goc),
       Gia_ban: n(item.Gia_ban),
+      Gia_ban_tu:
+        item.Gia_ban_tu !== undefined && item.Gia_ban_tu !== '' && n(item.Gia_ban_tu) > 0
+          ? n(item.Gia_ban_tu)
+          : '',
       Ncc_loai_giam: normalizeNccDiscountType(item.Ncc_loai_giam),
       Ncc_gia_tri_giam: normalizeNccDiscountValue(item.Ncc_gia_tri_giam),
       Trang_thai: trangThaiMoi,
@@ -3324,6 +3335,8 @@ async function updateHangHoa(item) {
       target.row[k] = normalizeNccDiscountType(v)
     } else if (k === 'Gia_Giam') {
       target.row[k] = v === '' || v === null ? '' : n(v)
+    } else if (k === 'Gia_ban_tu') {
+      target.row[k] = v === '' || v === null || n(v) <= 0 ? '' : n(v)
     } else if (k === 'Is_hidden') {
       target.row[k] = v === true || String(v) === 'true'
     } else if (k === 'Badge') {

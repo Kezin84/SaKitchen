@@ -351,7 +351,14 @@
                   NCC {{ formatNccDiscountLabel(item, item.Don_vi_tien_te || 'P') }}
                 </div>
               </td>
-              <td class="text-center text-number price-main" @click.stop="openEdit(item, { focusField: 'Gia_ban' })">{{ formatNumber(item.Gia_ban) }}</td>
+              <td class="text-center text-number price-main" @click.stop="openEdit(item, { focusField: 'Gia_ban' })">
+                <template v-if="Number(item.Gia_ban_tu || 0) > 0 && Number(item.Gia_ban_tu) < Number(item.Gia_ban || 0)">
+                  {{ formatNumber(item.Gia_ban_tu) }} - {{ formatNumber(item.Gia_ban) }}
+                </template>
+                <template v-else>
+                  {{ formatNumber(item.Gia_ban) }}
+                </template>
+              </td>
               <td class="text-center text-number" @click.stop="openDiscount(item)" title="Bấm để chỉnh Khuyến mãi">
                 <div v-if="isValidItemSale(item)" class="kho-sale-cell-stack">
                   <span class="kho-sale-final">Còn {{ formatNumber(item.Gia_Giam) }}</span>
@@ -572,7 +579,12 @@
                 <div class="price-row">
                   <span class="price-label">Giá bán</span>
                   <span class="price-value primary">
-                    {{ formatNumber(item.Gia_ban) }} {{ item.Don_vi_tien_te || 'P' }}
+                    <template v-if="Number(item.Gia_ban_tu || 0) > 0 && Number(item.Gia_ban_tu) < Number(item.Gia_ban || 0)">
+                      {{ formatNumber(item.Gia_ban_tu) }} - {{ formatNumber(item.Gia_ban) }} {{ item.Don_vi_tien_te || 'P' }}
+                    </template>
+                    <template v-else>
+                      {{ formatNumber(item.Gia_ban) }} {{ item.Don_vi_tien_te || 'P' }}
+                    </template>
                   </span>
                 </div>
                 <div v-if="Number(item.Gia_Giam || 0) > 0" class="price-row is-sale-breakdown-row">
@@ -1095,7 +1107,7 @@
       />
     </div>
     <div class="form-group">
-      <label class="form-label">Giá bán (niêm yết)</label>
+      <label class="form-label">Giá bán (tạm tính / mức cao)</label>
       <input
         data-field="Gia_ban"
         type="text"
@@ -1106,6 +1118,20 @@
         @input="onMoneyInput($event, 'Gia_ban')"
       />
     </div>
+  </div>
+
+  <div class="form-group">
+    <label class="form-label">Giá từ — khoảng giá thời vụ (tùy chọn, bỏ trống nếu bán 1 giá cố định)</label>
+    <input
+      data-field="Gia_ban_tu"
+      type="text"
+      inputmode="numeric"
+      autocomplete="off"
+      class="form-control"
+      placeholder="VD: 650 (hiển thị 650 - 700 P, giỏ hàng tạm tính theo Giá bán)"
+      :value="fmtMoney(edit.Gia_ban_tu)"
+      @input="onMoneyInput($event, 'Gia_ban_tu')"
+    />
   </div>
 
   <!-- KHỐI KHUYẾN MÃI RÕ NGHĨA 2 Ô (GIẢM ĐI BAO NHIÊU <-> GIÁ CÒN BẰNG BAO NHIÊU) -->
@@ -1589,7 +1615,7 @@
       />
     </div>
     <div class="form-group">
-      <label class="form-label">Giá bán (niêm yết)</label>
+      <label class="form-label">Giá bán (tạm tính / mức cao)</label>
       <input
         data-field="Gia_ban"
         type="text"
@@ -1600,6 +1626,20 @@
         @input="onMoneyInput($event, 'Gia_ban')"
       />
     </div>
+  </div>
+
+  <div class="form-group">
+    <label class="form-label">Giá từ — khoảng giá thời vụ (tùy chọn, bỏ trống nếu bán 1 giá cố định)</label>
+    <input
+      data-field="Gia_ban_tu"
+      type="text"
+      inputmode="numeric"
+      autocomplete="off"
+      class="form-control"
+      placeholder="VD: 650 (hiển thị 650 - 700 P, giỏ hàng tạm tính theo Giá bán)"
+      :value="fmtMoney(edit.Gia_ban_tu)"
+      @input="onMoneyInput($event, 'Gia_ban_tu')"
+    />
   </div>
 
   <!-- KHỐI KHUYẾN MÃI RÕ NGHĨA 2 Ô (PC MODAL) -->
@@ -5203,7 +5243,7 @@ function getScrollParent(el) {
 }
 
 /* ===== EDIT TRACKING ===== */
-const numericFields = new Set(['Gia_goc', 'Gia_ban', 'Gia_Giam', 'Top_at', 'Thu_tu'])
+const numericFields = new Set(['Gia_goc', 'Gia_ban', 'Gia_ban_tu', 'Gia_Giam', 'Top_at', 'Thu_tu'])
 
 function normalizeString(val) {
   return (val ?? '').toString().trim()
@@ -5214,9 +5254,9 @@ function valuesEqual(key, originalValue, currentValue) {
   if (key === 'i18n') {
     return JSON.stringify(originalValue || {}) === JSON.stringify(currentValue || {})
   }
-  if (key === 'Gia_Giam') {
-    const oEmpty = originalValue === '' || originalValue === null || originalValue === undefined
-    const cEmpty = currentValue === '' || currentValue === null || currentValue === undefined
+  if (key === 'Gia_Giam' || key === 'Gia_ban_tu') {
+    const oEmpty = originalValue === '' || originalValue === null || originalValue === undefined || Number(originalValue) <= 0
+    const cEmpty = currentValue === '' || currentValue === null || currentValue === undefined || Number(currentValue) <= 0
     if (oEmpty && cEmpty) return true
     return Number(originalValue || 0) === Number(currentValue || 0)
   }
@@ -5724,6 +5764,14 @@ async function saveEdit() {
 
   const rawGiaGiam = Number(edit.value.Gia_Giam || 0)
   const rawGiaBan = Number(edit.value.Gia_ban || 0)
+  const rawGiaBanTu = Number(edit.value.Gia_ban_tu || 0)
+  if (rawGiaBanTu > 0 && rawGiaBanTu >= rawGiaBan) {
+    showAlert('Giá từ (khoảng giá) phải nhỏ hơn Giá bán (mức cao)!', 'error')
+    return
+  }
+  if (rawGiaBanTu <= 0) {
+    edit.value.Gia_ban_tu = ''
+  }
   if (rawGiaGiam > 0 && rawGiaGiam >= rawGiaBan) {
     showAlert('Giá còn bằng sau giảm phải nhỏ hơn Giá bán niêm yết (hoặc bấm Gỡ KM)!', 'error')
     return

@@ -238,6 +238,29 @@ export function getItemFinalPrice(item) {
   return Number.isFinite(regular) && regular > 0 ? regular : 0
 }
 
+export function hasCatalogPriceRange(item) {
+  if (!item || isItemDiscounted(item)) return false
+  const low = Number(item?.Gia_ban_tu || 0)
+  const high = Number(item?.Gia_ban || 0)
+  return Number.isFinite(low) && Number.isFinite(high) && low > 0 && low < high
+}
+
+export function getCatalogMinPrice(item) {
+  if (hasCatalogPriceRange(item)) return Number(item.Gia_ban_tu)
+  return getItemFinalPrice(item)
+}
+
+export function formatCatalogItemPrice(item) {
+  if (!item) return ''
+  const cur = str(item?.Don_vi_tien_te) || 'P'
+  if (hasCatalogPriceRange(item)) {
+    const low = Math.round(Number(item.Gia_ban_tu)).toLocaleString('en-US')
+    const high = Math.round(Number(item.Gia_ban)).toLocaleString('en-US')
+    return `${low}-${high}${cur === 'P' || cur === '₱' ? cur : ` ${cur}`}`
+  }
+  return formatCatalogPrice(getItemFinalPrice(item), cur)
+}
+
 export function resolveIsoCurrency(rawCurrency = 'P') {
   const c = str(rawCurrency).toUpperCase()
   if (!c || c === 'P' || c === '₱' || c === 'PHP' || c === 'PESO') return 'PHP'
@@ -834,7 +857,7 @@ export function buildCategorySeoData(
   const shortCatDisplay = sub ? sub.label : parentDisplay
   const canonical = `${cleanOrigin}${categoryMatch.canonicalPath}`
 
-  const prices = items.map((m) => getItemFinalPrice(m)).filter((p) => p > 0)
+  const prices = items.map((m) => getCatalogMinPrice(m)).filter((p) => p > 0)
   const minPrice = prices.length ? Math.min(...prices) : 0
   const firstCurrency = items.find((m) => str(m?.Don_vi_tien_te))?.Don_vi_tien_te || 'P'
   const minPriceText = minPrice > 0 ? formatCatalogPrice(minPrice, firstCurrency) : ''
@@ -986,6 +1009,11 @@ export function buildCategorySeoData(
     const itemUrl = buildProductUrl(item, activeLang, cleanOrigin)
     const itemImg = getCatalogItemImages(item)[0]
     const price = getItemFinalPrice(item)
+    const isRange = hasCatalogPriceRange(item)
+    const avail =
+      str(item.Trang_thai) === 'Hết hàng'
+        ? 'https://schema.org/OutOfStock'
+        : 'https://schema.org/InStock'
     return {
       '@type': 'ListItem',
       position: idx + 1,
@@ -997,15 +1025,21 @@ export function buildCategorySeoData(
         ...(itemImg ? { image: itemImg } : {}),
         ...(price > 0
           ? {
-              offers: {
-                '@type': 'Offer',
-                price,
-                priceCurrency: resolveIsoCurrency(item.Don_vi_tien_te),
-                availability:
-                  str(item.Trang_thai) === 'Hết hàng'
-                    ? 'https://schema.org/OutOfStock'
-                    : 'https://schema.org/InStock',
-              },
+              offers: isRange
+                ? {
+                    '@type': 'AggregateOffer',
+                    lowPrice: Number(item.Gia_ban_tu),
+                    highPrice: Number(item.Gia_ban),
+                    priceCurrency: resolveIsoCurrency(item.Don_vi_tien_te),
+                    offerCount: 1,
+                    availability: avail,
+                  }
+                : {
+                    '@type': 'Offer',
+                    price,
+                    priceCurrency: resolveIsoCurrency(item.Don_vi_tien_te),
+                    availability: avail,
+                  },
             }
           : {}),
       },
@@ -1081,9 +1115,10 @@ export function buildProductSeoData(
 
   const price = getItemFinalPrice(item)
   const regularPrice = Number(item?.Gia_ban || 0)
+  const isRange = hasCatalogPriceRange(item)
   const currency = str(item?.Don_vi_tien_te) || 'P'
   const isoCurrency = resolveIsoCurrency(currency)
-  const priceText = formatCatalogPrice(price, currency)
+  const priceText = formatCatalogItemPrice(item)
   const unitSuffix = unit ? `/${unit}` : ''
   const inStock = str(item?.Trang_thai) !== 'Hết hàng'
 
@@ -1241,20 +1276,37 @@ export function buildProductSeoData(
     },
     ...(price > 0
       ? {
-          offers: {
-            '@type': 'Offer',
-            url: canonical,
-            priceCurrency: isoCurrency,
-            price,
-            availability: inStock
-              ? 'https://schema.org/InStock'
-              : 'https://schema.org/OutOfStock',
-            seller: {
-              '@type': 'Restaurant',
-              '@id': `${cleanOrigin}/#restaurant`,
-              name: siteName,
-            },
-          },
+          offers: isRange
+            ? {
+                '@type': 'AggregateOffer',
+                url: canonical,
+                priceCurrency: isoCurrency,
+                lowPrice: Number(item.Gia_ban_tu),
+                highPrice: Number(item.Gia_ban),
+                offerCount: 1,
+                availability: inStock
+                  ? 'https://schema.org/InStock'
+                  : 'https://schema.org/OutOfStock',
+                seller: {
+                  '@type': 'Restaurant',
+                  '@id': `${cleanOrigin}/#restaurant`,
+                  name: siteName,
+                },
+              }
+            : {
+                '@type': 'Offer',
+                url: canonical,
+                priceCurrency: isoCurrency,
+                price,
+                availability: inStock
+                  ? 'https://schema.org/InStock'
+                  : 'https://schema.org/OutOfStock',
+                seller: {
+                  '@type': 'Restaurant',
+                  '@id': `${cleanOrigin}/#restaurant`,
+                  name: siteName,
+                },
+              },
         }
       : {}),
   }
@@ -1333,7 +1385,7 @@ export function buildNoscriptStorefrontHomeHtml(
     .map((item) => {
       const itemName = resolveCatalogField(item, 'Ten_hang', activeLang) || str(item.Ma_hang)
       const itemUrl = buildProductUrl(item, activeLang, cleanOrigin)
-      const priceText = formatCatalogPrice(getItemFinalPrice(item), item.Don_vi_tien_te)
+      const priceText = formatCatalogItemPrice(item)
       return `<li><a href="${escapeHtml(itemUrl)}">${escapeHtml(itemName)}</a>${priceText ? ` — ${escapeHtml(priceText)}` : ''}</li>`
     })
     .join('')
@@ -1383,7 +1435,7 @@ export function buildNoscriptCategoryHtml(
     .map((item) => {
       const name = resolveCatalogField(item, 'Ten_hang', activeLang) || str(item.Ma_hang)
       const desc = resolveCatalogField(item, 'Mo_ta', activeLang)
-      const priceText = formatCatalogPrice(getItemFinalPrice(item), item.Don_vi_tien_te)
+      const priceText = formatCatalogItemPrice(item)
       const url = buildProductUrl(item, activeLang, cleanOrigin)
       return `<li><a href="${escapeHtml(url)}"><strong>${escapeHtml(name)}</strong></a>${priceText ? ` — ${escapeHtml(priceText)}` : ''}${desc ? `<p>${escapeHtml(desc)}</p>` : ''}</li>`
     })
@@ -1444,7 +1496,7 @@ export function buildNoscriptProductHtml(
         .map((rel) => {
           const rName = resolveCatalogField(rel, 'Ten_hang', activeLang) || str(rel.Ma_hang)
           const rUrl = buildProductUrl(rel, activeLang, cleanOrigin)
-          const rPrice = formatCatalogPrice(getItemFinalPrice(rel), rel.Don_vi_tien_te)
+          const rPrice = formatCatalogItemPrice(rel)
           return `<li><a href="${escapeHtml(rUrl)}">${escapeHtml(rName)}</a>${rPrice ? ` — ${escapeHtml(rPrice)}` : ''}</li>`
         })
         .join('')}</ul></section>`

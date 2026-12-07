@@ -24,8 +24,7 @@ import {
 import {
   isProductPubliclyVisible,
   buildProductPath,
-  formatCatalogPrice,
-  getItemFinalPrice,
+  formatCatalogItemPrice,
   getCatalogItemImages,
 } from '@/utils/catalogSeo.js'
 
@@ -578,7 +577,7 @@ function formatDate(ts) {
               </div>
               <div class="ads-info">
                 <span class="ads-name">{{ dish.Ten_hang }}</span>
-                <span class="ads-price">{{ formatCatalogPrice(getItemFinalPrice(dish), dish.Don_vi_tien_te) }}</span>
+                <span class="ads-price">{{ formatCatalogItemPrice(dish) }}</span>
               </div>
             </RouterLink>
           </div>

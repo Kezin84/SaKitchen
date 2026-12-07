@@ -33,7 +33,7 @@
           'has-header-partner': showHeaderScam && activePartnerList.length > 0,
         }"
       >
-        <!-- LEFT ZONE: BRAND + PRIMARY FLAT NAVBAR (INCL. CHECK SCAM DROPDOWN) -->
+        <!-- LEFT ZONE: BRAND + PRIMARY FLAT NAVBAR -->
         <div class="dth-left-zone">
           <div class="dth-brand-cluster">
             <div class="dth-brand" @click="onAllFilter" role="button" tabindex="0">
@@ -69,37 +69,6 @@
               >
                 Blog
               </RouterLink>
-
-              <div class="dth-nav-dropdown">
-                <button
-                  type="button"
-                  class="dth-nav-item dth-nav-dropdown-trigger"
-                  aria-haspopup="true"
-                >
-                  <span>Check Scam</span>
-                  <i class="ri-arrow-down-s-line dth-nav-chevron"></i>
-                </button>
-                <div class="dth-nav-dropdown-menu" role="menu">
-                  <a
-                    v-for="item in CHECK_SCAM_LINKS"
-                    :key="'nav-scam-' + item.key"
-                    :href="item.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="dth-scam-dd-item"
-                    :class="item.variant"
-                    role="menuitem"
-                    @click="$event.currentTarget.blur()"
-                  >
-                    <i :class="item.icon" class="dth-scam-dd-ico"></i>
-                    <span class="dth-scam-dd-body">
-                      <span class="dth-scam-dd-title">{{ item.title }}</span>
-                      <span class="dth-scam-dd-sub">{{ item.sub }}</span>
-                    </span>
-                    <i class="ri-arrow-right-up-line dth-scam-dd-ext"></i>
-                  </a>
-                </div>
-              </div>
             </nav>
           </div>
         </div>
@@ -163,8 +132,24 @@
           </div>
         </div>
 
-        <!-- RIGHT ZONE: PARTNER BUTTONS ON SCROLL + ACTIONS -->
+        <!-- RIGHT ZONE: COMPACT CHECK SCAM PILLS (RIGHT OF SEARCH) + PARTNER BUTTONS + ACTIONS -->
         <div class="dth-right-zone">
+          <nav class="dth-pc-scam-bar" aria-label="Check Scam & Quán uy tín">
+            <a
+              v-for="item in CHECK_SCAM_LINKS"
+              :key="'pc-scam-' + item.key"
+              :href="item.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="dth-pc-scam-pill"
+              :class="item.variant"
+              :title="`${item.title} — ${item.sub}`"
+            >
+              <i :class="item.icon" class="dth-pc-scam-ico" aria-hidden="true"></i>
+              <span class="dth-pc-scam-text">{{ item.compactLabel }}</span>
+            </a>
+          </nav>
+
           <nav
             v-if="showHeaderScam && activePartnerList.length"
             class="dth-partner-bar"
@@ -1058,6 +1043,52 @@
         </div>
       </div>
 
+      <!-- GROCERY CUSTOM REQUEST BANNER (ONLY IN ĐI CHỢ HỘ) -->
+      <div v-if="isViewingGroceryCategory && !keyword" class="grocery-custom-banner">
+        <div class="gcb-main">
+          <span class="gcb-ico" aria-hidden="true">
+            <i class="ri-shopping-basket-2-fill"></i>
+          </span>
+          <div class="gcb-text">
+            <div class="gcb-title-row">
+              <span class="gcb-badge">
+                <i class="ri-time-line" aria-hidden="true"></i>
+                {{ $t('grocery.bannerBadge') }}
+              </span>
+              <strong class="gcb-title">{{ $t('grocery.bannerTitle') }}</strong>
+            </div>
+            <p class="gcb-sub">{{ $t('grocery.bannerSub') }}</p>
+          </div>
+        </div>
+        <div class="gcb-actions">
+          <button
+            v-if="isGroceryCustomCardActive"
+            type="button"
+            class="gcb-btn is-primary"
+            @click="
+              openCustomGroceryModal('', {
+                parentViKey: 'ĐI CHỢ HỘ',
+                parentLabel: currentCategory,
+                subLabel: currentSubCategory,
+                subViKey: activeCustomSubViKey,
+              })
+            "
+          >
+            <i class="ri-add-circle-line" aria-hidden="true"></i>
+            <strong>{{ getCustomCardDisplay('ĐI CHỢ HỘ').buttonText }}</strong>
+          </button>
+          <button
+            v-if="messagingContactList.length || shopContactList.length"
+            type="button"
+            class="gcb-btn is-outline"
+            @click="openGroceryShopChat"
+          >
+            <i class="ri-chat-3-line" aria-hidden="true"></i>
+            <span>{{ $t('grocery.chatShopBtn') }}</span>
+          </button>
+        </div>
+      </div>
+
       <!-- MENU GRID (CARD MODE) -->
       <div
         v-if="menuViewMode === 'card' && pagedMenu.length > 0"
@@ -1087,6 +1118,39 @@
             @click="selectParentAndSub(entry.parentLabel, entry.subLabel)"
           >
             <h2 class="mgh-title">{{ entry.headingText }}</h2>
+          </div>
+          <div
+            v-else-if="entry.type === 'grocery-custom'"
+            class="card-border is-grocery-custom-slot"
+            :style="!isMobile ? { '--card-stagger': Math.min(entryIdx % 12, 10) } : undefined"
+          >
+            <button
+              type="button"
+              class="card grocery-custom-card"
+              @click="
+                openCustomGroceryModal('', {
+                  parentViKey: entry.parentViKey,
+                  parentLabel: entry.parentLabel,
+                  subLabel: entry.subLabel,
+                  subViKey: entry.subViKey,
+                })
+              "
+            >
+              <div class="gcc-visual">
+                <div class="gcc-icon-ring" aria-hidden="true">
+                  <i :class="entry.iconClass || 'ri-shopping-basket-2-fill'"></i>
+                  <span class="gcc-plus-dot"><i class="ri-add-line"></i></span>
+                </div>
+              </div>
+              <div class="gcc-body">
+                <div class="gcc-title">{{ entry.copy.title }}</div>
+                <div class="gcc-sub">{{ entry.copy.subtitle }}</div>
+                <span class="gcc-cta">
+                  <i class="ri-add-circle-line" aria-hidden="true"></i>
+                  <strong>{{ entry.copy.buttonText }}</strong>
+                </span>
+              </div>
+            </button>
           </div>
           <div
             v-else
@@ -1344,7 +1408,10 @@
 
           <div
             class="mb-items-grid"
-            :class="{ 'is-single-col': sec.items.length === 1 }"
+            :class="{
+              'is-single-col':
+                sec.items.length + (!keyword && sec.showCustomCard && sec.customCardCopy ? 1 : 0) === 1,
+            }"
           >
             <div
               v-for="item in sec.items"
@@ -1425,6 +1492,55 @@
                 </button>
               </div>
             </div>
+
+            <div
+              v-if="!keyword && sec.showCustomCard && sec.customCardCopy"
+              class="mb-row is-custom-order"
+              role="button"
+              tabindex="0"
+              @click="
+                openCustomGroceryModal('', {
+                  parentViKey: sec.parentViKey,
+                  parentLabel: sec.parentLabel,
+                  subLabel: sec.customCardSubLabel,
+                  subViKey: sec.customCardSubViKey,
+                })
+              "
+              @keydown.enter.prevent="
+                openCustomGroceryModal('', {
+                  parentViKey: sec.parentViKey,
+                  parentLabel: sec.parentLabel,
+                  subLabel: sec.customCardSubLabel,
+                  subViKey: sec.customCardSubViKey,
+                })
+              "
+              @keydown.space.prevent="
+                openCustomGroceryModal('', {
+                  parentViKey: sec.parentViKey,
+                  parentLabel: sec.parentLabel,
+                  subLabel: sec.customCardSubLabel,
+                  subViKey: sec.customCardSubViKey,
+                })
+              "
+            >
+              <div class="mb-name-wrap mb-custom-name-wrap">
+                <i
+                  :class="sec.customCardIcon || 'ri-shopping-basket-2-fill'"
+                  class="mb-custom-ico"
+                  aria-hidden="true"
+                ></i>
+                <strong class="mb-name mb-custom-name">{{ sec.customCardCopy.buttonText }}</strong>
+              </div>
+
+              <span class="mb-leader mb-custom-leader" aria-hidden="true"></span>
+
+              <div class="mb-right">
+                <span class="mb-custom-quote">{{ $t('grocery.quoteLater') }}</span>
+                <span class="mb-add-btn mb-custom-add-btn" aria-hidden="true">
+                  <i class="ri-add-line"></i>
+                </span>
+              </div>
+            </div>
           </div>
         </section>
       </div>
@@ -1458,6 +1574,37 @@
             <i class="ri-close-circle-line"></i>
             {{ $t('search.clearSearch') }}
           </button>
+        </div>
+
+        <div v-if="keyword" class="empty-grocery-cta">
+          <div class="egc-head">
+            <span class="egc-ico" aria-hidden="true">
+              <i class="ri-shopping-basket-2-fill"></i>
+            </span>
+            <div class="egc-text">
+              <strong>{{ $t('grocery.emptySearchTitle', { kw: keyword }) }}</strong>
+              <p>{{ $t('grocery.emptySearchSub') }}</p>
+            </div>
+          </div>
+          <div class="egc-actions">
+            <button
+              type="button"
+              class="empty-search-btn primary egc-add-btn"
+              @click="openEmptySearchCustomModal()"
+            >
+              <i class="ri-add-circle-line" aria-hidden="true"></i>
+              <span>{{ $t('grocery.emptySearchAddBtn', { kw: keyword }) }}</span>
+            </button>
+            <button
+              v-if="messagingContactList.length || shopContactList.length"
+              type="button"
+              class="empty-search-btn"
+              @click="openGroceryShopChat"
+            >
+              <i class="ri-chat-3-line" aria-hidden="true"></i>
+              <span>{{ $t('grocery.chatShopBtn') }}</span>
+            </button>
+          </div>
         </div>
 
         <div v-if="keyword && quickSearchTags.length" class="empty-quick-tags">
@@ -2200,12 +2347,18 @@
                   <div class="sc-meta-row">
                     <div class="sc-qty-unit">
                       <span class="sc-qty-badge">x{{ i.qty }}</span>
-                      <span class="sc-unit-price" :class="{ discounted: i.isDiscounted }">
+                      <span
+                        v-if="isPendingQuoteItem(i)"
+                        class="cart-quote-pill"
+                      >
+                        <template v-if="i.Dvt">{{ i.Dvt }} · </template>{{ $t('grocery.customTag') }}
+                      </span>
+                      <span v-else class="sc-unit-price" :class="{ discounted: i.isDiscounted }">
                         {{ formatPrice(i.unitPrice, i.Don_vi_tien_te) }}<template v-if="i.Dvt">/{{ i.Dvt }}</template>
                       </span>
                     </div>
-                    <div class="sc-subtotal">
-                      {{ formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
+                    <div class="sc-subtotal" :class="{ 'is-quote-later': isPendingQuoteItem(i) }">
+                      {{ isPendingQuoteItem(i) ? $t('grocery.quoteLater') : formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
                     </div>
                   </div>
 
@@ -2344,12 +2497,18 @@
                         <div class="sc-meta-row">
                           <div class="sc-qty-unit">
                             <span class="sc-qty-badge">x{{ i.qty }}</span>
-                            <span class="sc-unit-price" :class="{ discounted: i.isDiscounted }">
+                            <span
+                              v-if="isPendingQuoteItem(i)"
+                              class="cart-quote-pill"
+                            >
+                              <template v-if="i.Dvt">{{ i.Dvt }} · </template>{{ $t('grocery.customTag') }}
+                            </span>
+                            <span v-else class="sc-unit-price" :class="{ discounted: i.isDiscounted }">
                               {{ formatPrice(i.unitPrice, i.Don_vi_tien_te) }}<template v-if="i.Dvt">/{{ i.Dvt }}</template>
                             </span>
                           </div>
-                          <div class="sc-subtotal">
-                            {{ formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
+                          <div class="sc-subtotal" :class="{ 'is-quote-later': isPendingQuoteItem(i) }">
+                            {{ isPendingQuoteItem(i) ? $t('grocery.quoteLater') : formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
                           </div>
                         </div>
 
@@ -4234,14 +4393,21 @@
                 <div class="mps-item-meta">
                   <div class="mps-item-name">{{ i.Ten_hang }}</div>
                   <div class="mps-item-sub">
-                    x{{ i.qty }} • {{ formatPrice(i.unitPrice, i.Don_vi_tien_te) }}<template v-if="i.Dvt">/{{ i.Dvt }}</template>
+                    <template v-if="isPendingQuoteItem(i)">
+                      x{{ i.qty }}<template v-if="i.Dvt"> {{ i.Dvt }}</template> • {{ $t('grocery.customTag') }}
+                    </template>
+                    <template v-else>
+                      x{{ i.qty }} • {{ formatPrice(i.unitPrice, i.Don_vi_tien_te) }}<template v-if="i.Dvt">/{{ i.Dvt }}</template>
+                    </template>
                   </div>
                   <div v-if="i.note" class="mps-item-note">
                     <i class="ri-file-text-line"></i> {{ i.note }}
                   </div>
                 </div>
               </div>
-              <strong class="mps-item-total">{{ formatPrice(i.thanhTien, i.Don_vi_tien_te) }}</strong>
+              <strong class="mps-item-total" :class="{ 'is-quote-later': isPendingQuoteItem(i) }">
+                {{ isPendingQuoteItem(i) ? $t('grocery.quoteLater') : formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
+              </strong>
             </div>
           </div>
 
@@ -4272,14 +4438,21 @@
                     <div class="mps-item-meta">
                       <div class="mps-item-name">{{ i.Ten_hang }}</div>
                       <div class="mps-item-sub">
-                        x{{ i.qty }} • {{ formatPrice(i.unitPrice, i.Don_vi_tien_te) }}<template v-if="i.Dvt">/{{ i.Dvt }}</template>
+                        <template v-if="isPendingQuoteItem(i)">
+                          x{{ i.qty }}<template v-if="i.Dvt"> {{ i.Dvt }}</template> • {{ $t('grocery.customTag') }}
+                        </template>
+                        <template v-else>
+                          x{{ i.qty }} • {{ formatPrice(i.unitPrice, i.Don_vi_tien_te) }}<template v-if="i.Dvt">/{{ i.Dvt }}</template>
+                        </template>
                       </div>
                       <div v-if="i.note" class="mps-item-note">
                         <i class="ri-file-text-line"></i> {{ i.note }}
                       </div>
                     </div>
                   </div>
-                  <strong class="mps-item-total">{{ formatPrice(i.thanhTien, i.Don_vi_tien_te) }}</strong>
+                  <strong class="mps-item-total" :class="{ 'is-quote-later': isPendingQuoteItem(i) }">
+                    {{ isPendingQuoteItem(i) ? $t('grocery.quoteLater') : formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
+                  </strong>
                 </div>
               </div>
             </div>
@@ -4560,13 +4733,128 @@
       ></textarea>
     </div>
 
-    <!-- save -->
-    <button class="save-btn" @click="saveEditQty">
-      {{ $t('cart.save') }}
-    </button>
+    <!-- actions: delete + save -->
+    <div class="qty-modal-actions">
+      <button
+        v-if="editingItem && canModifyCartItem(editingItem)"
+        type="button"
+        class="qty-delete-btn"
+        @click="removeEditingItem"
+      >
+        <i class="ri-delete-bin-line" aria-hidden="true"></i>
+        <span>{{ $t('cart.removeItem') }}</span>
+      </button>
+      <button type="button" class="save-btn" @click="saveEditQty">
+        {{ $t('cart.save') }}
+      </button>
+    </div>
 
   </div>
 </div>
+
+<!-- ===== MODAL THÊM MÓN CHỢ NGOÀI MENU ===== -->
+<div
+  v-if="showCustomGroceryModal"
+  class="modal-overlay z-top"
+  @click="closeCustomGroceryModal"
+>
+  <div class="modal-card custom-grocery-modal" @click.stop>
+    <button type="button" class="modal-close" @click="closeCustomGroceryModal">✕</button>
+
+    <div class="cgm-header">
+      <span class="cgm-header-ico" aria-hidden="true">
+        <i :class="customModalIcon"></i>
+      </span>
+      <div class="cgm-header-text">
+        <div class="cgm-title-row">
+          <h3 class="cgm-title">
+            {{ isCustomModalGrocery ? $t('grocery.modalTitle') : $t('grocery.generalModalTitle') }}
+          </h3>
+          <span v-if="customModalContextBadge" class="cgm-sub-pill">{{ customModalContextBadge }}</span>
+        </div>
+        <p class="cgm-sub">{{ customModalCopy.modalSubtitle }}</p>
+      </div>
+    </div>
+
+    <div class="cgm-form">
+      <div class="cgm-field">
+        <label class="cgm-label">{{ $t('grocery.nameLabel') }} *</label>
+        <input
+          v-model="customGroceryName"
+          type="text"
+          class="qty-note-input cgm-input"
+          :placeholder="
+            isCustomModalGrocery
+              ? $t('grocery.namePlaceholder')
+              : $t('grocery.generalNamePlaceholder')
+          "
+          @keyup.enter="submitCustomGrocery"
+        />
+        <div v-if="isCustomModalGrocery && groceryQuickExamples.length" class="cgm-examples">
+          <span class="cgm-ex-lbl">{{ $t('grocery.quickExamplesLabel') }}</span>
+          <button
+            v-for="ex in groceryQuickExamples"
+            :key="'cgm-ex-' + ex"
+            type="button"
+            class="cgm-ex-chip"
+            @click="customGroceryName = ex"
+          >
+            {{ ex }}
+          </button>
+        </div>
+      </div>
+
+      <div class="cgm-row-2">
+        <div class="cgm-field">
+          <label class="cgm-label">{{ $t('grocery.qtyLabel') }}</label>
+          <div class="cgm-stepper">
+            <button
+              type="button"
+              @click="customGroceryQty = Math.max(1, Number(customGroceryQty || 1) - 1)"
+            >−</button>
+            <input type="number" v-model.number="customGroceryQty" min="1" />
+            <button
+              type="button"
+              @click="customGroceryQty = Number(customGroceryQty || 1) + 1"
+            >+</button>
+          </div>
+        </div>
+        <div class="cgm-field">
+          <label class="cgm-label">{{ $t('grocery.unitLabel') }}</label>
+          <input
+            v-model="customGroceryUnit"
+            type="text"
+            class="qty-note-input cgm-input"
+            :placeholder="$t('grocery.unitPlaceholder')"
+          />
+        </div>
+      </div>
+
+      <div class="cgm-field">
+        <label class="cgm-label">{{ $t('grocery.noteLabel') }}</label>
+        <textarea
+          v-model="customGroceryNote"
+          rows="2"
+          class="qty-note-input cgm-input"
+          :placeholder="$t('grocery.notePlaceholder')"
+        ></textarea>
+      </div>
+
+      <p class="cgm-hint">
+        <i class="ri-information-line" aria-hidden="true"></i>
+        <span>
+          {{ isCustomModalGrocery ? $t('grocery.quoteHint') : $t('grocery.generalQuoteHint') }}
+        </span>
+      </p>
+
+      <button type="button" class="save-btn cgm-submit-btn" @click="submitCustomGrocery">
+        <i class="ri-add-circle-line" aria-hidden="true"></i>
+        <span>{{ $t('grocery.submitBtn') }}</span>
+      </button>
+    </div>
+  </div>
+</div>
+
 <div
   v-if="showCKModal"
   class="modal-overlay z-top"
@@ -4794,7 +5082,10 @@
                 <div class="fcm-item-info" @click="canModifyCartItem(i) && openEditQty(i)">
                   <div class="fcm-item-name">{{ i.Ten_hang }}</div>
                   <div class="fcm-item-price-row">
-                    <span class="fcm-unit-price" :class="{ discounted: i.isDiscounted }">
+                    <span v-if="isPendingQuoteItem(i)" class="cart-quote-pill">
+                      <template v-if="i.Dvt">{{ i.Dvt }} · </template>{{ $t('grocery.customTag') }}
+                    </span>
+                    <span v-else class="fcm-unit-price" :class="{ discounted: i.isDiscounted }">
                       {{ formatPrice(i.unitPrice, i.Don_vi_tien_te) }}<template v-if="i.Dvt">/{{ i.Dvt }}</template>
                     </span>
                     <button
@@ -4835,8 +5126,8 @@
                   </div>
                   <span v-else class="sc-qty-badge">x{{ i.qty }}</span>
 
-                  <div class="fcm-item-subtotal">
-                    {{ formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
+                  <div class="fcm-item-subtotal" :class="{ 'is-quote-later': isPendingQuoteItem(i) }">
+                    {{ isPendingQuoteItem(i) ? $t('grocery.quoteLater') : formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
                   </div>
 
                   <button
@@ -4954,7 +5245,10 @@
                   <div class="fcm-item-info" @click="canModifyCartItem(i) && openEditQty(i)">
                     <div class="fcm-item-name">{{ i.Ten_hang }}</div>
                     <div class="fcm-item-price-row">
-                      <span class="fcm-unit-price" :class="{ discounted: i.isDiscounted }">
+                      <span v-if="isPendingQuoteItem(i)" class="cart-quote-pill">
+                        <template v-if="i.Dvt">{{ i.Dvt }} · </template>{{ $t('grocery.customTag') }}
+                      </span>
+                      <span v-else class="fcm-unit-price" :class="{ discounted: i.isDiscounted }">
                         {{ formatPrice(i.unitPrice, i.Don_vi_tien_te) }}<template v-if="i.Dvt">/{{ i.Dvt }}</template>
                       </span>
                       <button
@@ -4995,8 +5289,8 @@
                     </div>
                     <span v-else class="sc-qty-badge">x{{ i.qty }}</span>
 
-                    <div class="fcm-item-subtotal">
-                      {{ formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
+                    <div class="fcm-item-subtotal" :class="{ 'is-quote-later': isPendingQuoteItem(i) }">
+                      {{ isPendingQuoteItem(i) ? $t('grocery.quoteLater') : formatPrice(i.thanhTien, i.Don_vi_tien_te) }}
                     </div>
 
                     <button
@@ -5252,7 +5546,7 @@
                   v-model="ghiChu"
                   rows="2"
                   :disabled="isOrderLocked"
-                  :placeholder="$t('cart.notePlaceholder')"
+                  :placeholder="hasGroceryInCart ? $t('grocery.cartNotePlaceholder') : $t('cart.notePlaceholder')"
                   @focus="isEditingMeta = true"
                   @blur="onMetaBlur"
                 ></textarea>
@@ -6382,6 +6676,8 @@ import {
   saveCachedStorefrontTheme,
   applyStorefrontThemeToRoot,
   clearStorefrontThemeFromRoot,
+  isCustomOrderCardEnabledFor,
+  resolveCustomOrderCardCopy,
 } from '@/utils/storefrontTheme'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -6419,6 +6715,8 @@ import {
   normalizeDisplayConfig,
   sortProductsFlat,
   buildCategoryHierarchy,
+  getCanonicalCategoryName,
+  getCanonicalParentCategoryName,
   getEffectiveParentCategory,
   getLinkedProductVariants,
   getLinkedProductToppings,
@@ -9026,6 +9324,7 @@ const CHECK_SCAM_LINKS = computed(() => [
     title: t('contact.checkScamVerify'),
     sub: t('contact.checkScamVerifySub'),
     headerLabel: t('contact.checkScamVerifyHeader'),
+    compactLabel: t('contact.checkScamVerifyShort'),
     short: 'STK',
     icon: 'ri-shield-check-fill',
     variant: 'is-verify',
@@ -9036,6 +9335,7 @@ const CHECK_SCAM_LINKS = computed(() => [
     title: t('contact.checkScamShops'),
     sub: t('contact.checkScamShopsSub'),
     headerLabel: t('contact.checkScamShopsHeader'),
+    compactLabel: t('contact.checkScamShopsShort'),
     short: 'QUÁN',
     icon: 'ri-store-2-fill',
     variant: 'is-shops',
@@ -9046,6 +9346,7 @@ const CHECK_SCAM_LINKS = computed(() => [
     title: t('contact.checkScamAlerts'),
     sub: t('contact.checkScamAlertsSub'),
     headerLabel: t('contact.checkScamAlertsHeader'),
+    compactLabel: t('contact.checkScamAlertsShort'),
     short: 'SCAM',
     icon: 'ri-alarm-warning-fill',
     variant: 'is-alerts',
@@ -9457,16 +9758,86 @@ const shouldShowMenuGroupHeadings = computed(() => {
 
 const menuDisplayEntries = computed(() => {
   const list = pagedMenu.value || []
-  if (!shouldShowMenuGroupHeadings.value) {
-    return list.map((item) => ({
-      type: 'item',
-      rowKey: `card-${item.Ma_hang}`,
-      item,
-    }))
-  }
-
   const activeLocale = locale.value || 'vi'
   const isAllView = currentCategory.value === allCategoryLabel.value
+  const isSaleView = currentCategory.value === 'Sale'
+  const showCustomEndCards = !String(keyword.value || '').trim() && !isSaleView
+  const activeTheme = activeStorefrontTheme.value
+  const groupByParentOnly =
+    isAllView || (!shouldShowMenuGroupHeadings.value && !currentSubCategory.value)
+
+  const lastItemCodeByParentVi = new Map()
+  const lastItemCodeBySubKey = new Map()
+
+  if (showCustomEndCards) {
+    for (const item of filteredMenu.value || []) {
+      const parentViKey = getCanonicalParentCategoryName(item, displayConfig.value)
+      if (!parentViKey) continue
+      const subViKey = getCanonicalCategoryName(item)
+      const hasDistinctSub = Boolean(subViKey && subViKey.toLowerCase() !== parentViKey.toLowerCase())
+      if (
+        !isCustomOrderCardEnabledFor(activeTheme, parentViKey, hasDistinctSub ? subViKey : '')
+      ) {
+        continue
+      }
+      if (groupByParentOnly) {
+        lastItemCodeByParentVi.set(parentViKey, item.Ma_hang)
+      } else {
+        const subKey = `${parentViKey}::${hasDistinctSub ? subViKey : ''}`
+        lastItemCodeBySubKey.set(subKey, item.Ma_hang)
+      }
+    }
+  }
+
+  const buildCustomCardEntry = (item, parentLabel, subLabel, forParentOnly = false) => {
+    const parentViKey = getCanonicalParentCategoryName(item, displayConfig.value) || parentLabel
+    const subViKey = getCanonicalCategoryName(item) || subLabel
+    const hasDistinctSub = Boolean(subViKey && subViKey.toLowerCase() !== parentViKey.toLowerCase())
+    return {
+      type: 'grocery-custom',
+      rowKey: forParentOnly
+        ? `custom-card-parent-${parentViKey}`
+        : `custom-card-${parentViKey}::${hasDistinctSub ? subViKey : ''}`,
+      parentViKey,
+      parentLabel: parentLabel || parentViKey,
+      subLabel: forParentOnly ? '' : hasDistinctSub ? subLabel : '',
+      subViKey: forParentOnly ? '' : hasDistinctSub ? subViKey : '',
+      copy: getCustomCardDisplay(parentViKey),
+      iconClass: getCustomCardIcon(parentViKey),
+    }
+  }
+
+  if (!shouldShowMenuGroupHeadings.value) {
+    const entries = []
+    for (const item of list) {
+      entries.push({
+        type: 'item',
+        rowKey: `card-${item.Ma_hang}`,
+        item,
+      })
+      if (showCustomEndCards) {
+        const parentLabel = getEffectiveParentCategory(item, displayConfig.value, activeLocale)
+        const subLabel = String(item?.Danh_muc || '').trim()
+        const parentViKey = getCanonicalParentCategoryName(item, displayConfig.value)
+        const subViKey = getCanonicalCategoryName(item)
+        const hasDistinctSub = Boolean(
+          subViKey && subViKey.toLowerCase() !== parentViKey.toLowerCase(),
+        )
+        if (groupByParentOnly) {
+          if (parentViKey && lastItemCodeByParentVi.get(parentViKey) === item.Ma_hang) {
+            entries.push(buildCustomCardEntry(item, parentLabel, subLabel, true))
+          }
+        } else {
+          const subKey = `${parentViKey}::${hasDistinctSub ? subViKey : ''}`
+          if (parentViKey && lastItemCodeBySubKey.get(subKey) === item.Ma_hang) {
+            entries.push(buildCustomCardEntry(item, parentLabel, subLabel, false))
+          }
+        }
+      }
+    }
+    return entries
+  }
+
   const entries = []
   let lastGroupKey = ''
 
@@ -9498,6 +9869,24 @@ const menuDisplayEntries = computed(() => {
       rowKey: `card-${item.Ma_hang}`,
       item,
     })
+
+    if (showCustomEndCards) {
+      const parentViKey = getCanonicalParentCategoryName(item, displayConfig.value)
+      const subViKey = getCanonicalCategoryName(item)
+      const hasDistinctSub = Boolean(
+        subViKey && subViKey.toLowerCase() !== parentViKey.toLowerCase(),
+      )
+      if (groupByParentOnly) {
+        if (parentViKey && lastItemCodeByParentVi.get(parentViKey) === item.Ma_hang) {
+          entries.push(buildCustomCardEntry(item, parentLabel, subLabel, true))
+        }
+      } else {
+        const subKey = `${parentViKey}::${hasDistinctSub ? subViKey : ''}`
+        if (parentViKey && lastItemCodeBySubKey.get(subKey) === item.Ma_hang) {
+          entries.push(buildCustomCardEntry(item, parentLabel, subLabel, false))
+        }
+      }
+    }
   }
 
   return entries
@@ -9509,23 +9898,43 @@ const menuBoardSections = computed(() => {
 
   const activeLocale = locale.value || 'vi'
   const ordered = sortProductsByCategoryOrder(rawList, displayConfig.value, activeLocale)
+  const isAllView = currentCategory.value === allCategoryLabel.value
+  const isSaleView = currentCategory.value === 'Sale'
+  const activeTheme = activeStorefrontTheme.value
 
   const sectionMap = new Map()
   for (const item of ordered) {
     const parentLabel = getEffectiveParentCategory(item, displayConfig.value, activeLocale)
     const subLabel = String(item?.Danh_muc || '').trim()
+    const parentViKey = getCanonicalParentCategoryName(item, displayConfig.value) || parentLabel
+    const subViKey = getCanonicalCategoryName(item) || subLabel
     const hasChild = Boolean(subLabel && subLabel !== parentLabel)
+    const hasDistinctSubVi = Boolean(
+      subViKey && subViKey.toLowerCase() !== parentViKey.toLowerCase(),
+    )
     const title = hasChild ? subLabel : parentLabel || subLabel || t('menu.category')
     const parentTag = hasChild ? parentLabel : ''
     const key = `${parentLabel}::${subLabel}`
 
     if (!sectionMap.has(key)) {
+      const isSubCardEnabled =
+        !isSaleView &&
+        isCustomOrderCardEnabledFor(activeTheme, parentViKey, hasDistinctSubVi ? subViKey : '')
       sectionMap.set(key, {
         key,
         title,
         parentTag,
+        parentViKey,
         parentLabel: parentLabel || subLabel,
         subLabel: hasChild ? subLabel : '',
+        subViKey: hasDistinctSubVi ? subViKey : '',
+        isGrocery: isGroceryItem(item),
+        isSubCardEnabled,
+        showCustomCard: false,
+        customCardCopy: null,
+        customCardIcon: getCustomCardIcon(parentViKey),
+        customCardSubLabel: hasChild ? subLabel : '',
+        customCardSubViKey: hasDistinctSubVi ? subViKey : '',
         items: [],
         thumbs: [],
       })
@@ -9543,6 +9952,30 @@ const menuBoardSections = computed(() => {
   }
 
   const sections = Array.from(sectionMap.values())
+  if (isAllView) {
+    const lastEnabledIdxByParent = new Map()
+    sections.forEach((sec, idx) => {
+      if (sec.isSubCardEnabled && sec.parentViKey) {
+        lastEnabledIdxByParent.set(sec.parentViKey, idx)
+      }
+    })
+    sections.forEach((sec, idx) => {
+      if (sec.isSubCardEnabled && lastEnabledIdxByParent.get(sec.parentViKey) === idx) {
+        sec.showCustomCard = true
+        sec.customCardCopy = getCustomCardDisplay(sec.parentViKey)
+        sec.customCardSubLabel = ''
+        sec.customCardSubViKey = ''
+      }
+    })
+  } else {
+    sections.forEach((sec) => {
+      if (sec.isSubCardEnabled) {
+        sec.showCustomCard = true
+        sec.customCardCopy = getCustomCardDisplay(sec.parentViKey)
+      }
+    })
+  }
+
   if (priceSort.value === 'asc') {
     sections.forEach((sec) => sec.items.sort((a, b) => finalPrice(a) - finalPrice(b)))
   } else if (priceSort.value === 'desc') {
@@ -9630,6 +10063,8 @@ const cartItems = computed(() => {
         lineId: li.lineId,
         Ma_hang: li.Ma_hang || matched?.Ma_hang || li.lineId,
         Ten_hang: matched ? matched.Ten_hang : li.Ten_hang,
+        Danh_muc: matched?.Danh_muc || li.Danh_muc || '',
+        Danh_muc_cha: matched?.Danh_muc_cha || li.Danh_muc_cha || '',
         Size: li.Size || matched?.Size || '',
         Dvt: matched ? matched.Dvt : li.Dvt || '',
         Main_img: matched?.Main_img || li.Main_img || '',
@@ -9668,6 +10103,8 @@ const cartItems = computed(() => {
         lineId: line.lineId,
         Ma_hang: line.Ma_hang,
         Ten_hang: matched ? matched.Ten_hang : line.Ten_hang || line.Ma_hang,
+        Danh_muc: matched?.Danh_muc || line.Danh_muc || '',
+        Danh_muc_cha: matched?.Danh_muc_cha || line.Danh_muc_cha || '',
         Dvt: matched ? matched.Dvt : line.Dvt || '',
         Main_img: matched?.Main_img || line.Main_img || '',
         Don_vi_tien_te: matched?.Don_vi_tien_te || line.Don_vi_tien_te || 'P',
@@ -9931,6 +10368,10 @@ const exportText = computed(() => {
 
   const formatExportItemLine = (i, indent = '  ') => {
     const notePart = i.note ? ` (${i.note})` : ''
+    if (isPendingQuoteItem(i)) {
+      const unitPart = i.Dvt ? ` ${i.Dvt}` : ''
+      return `${indent}- ${i.qty}${unitPart} ${i.Ten_hang} (${t('grocery.quoteLater')})${notePart}`
+    }
     return `${indent}- ${i.qty}x ${i.Ten_hang} (${formatPrice(i.unitPrice, i.Don_vi_tien_te)}) = ${formatPrice(i.thanhTien, i.Don_vi_tien_te)}${notePart}`
   }
 
@@ -10501,14 +10942,286 @@ function getPriceRangeHintText(m) {
   return `Giá chợ thay đổi theo ngày · Giỏ hàng tạm tính mức cao (${highText})`
 }
 
+function isGroceryCategoryName(raw) {
+  const clean = String(raw || '').trim().toUpperCase()
+  return (
+    clean === 'ĐI CHỢ HỘ' ||
+    clean === 'GROCERY SHOPPING' ||
+    clean === '代购买菜' ||
+    clean === 'PABILI / PALENGKE' ||
+    clean === '장보기 대행'
+  )
+}
+
+function isCustomGroceryItem(item) {
+  return String(item?.Ma_hang || '').trim().toUpperCase().startsWith('DCH_CUSTOM_')
+}
+
+function isCustomOffMenuItem(item) {
+  const code = String(item?.Ma_hang || '').trim().toUpperCase()
+  return code.startsWith('DCH_CUSTOM_') || code.startsWith('CUSTOM_')
+}
+
+function isPendingQuoteItem(item) {
+  return isCustomOffMenuItem(item) && Number(item?.unitPrice ?? item?.Gia_ban ?? 0) <= 0
+}
+
+function isGroceryItem(item) {
+  if (!item) return false
+  const code = String(item.Ma_hang || '').trim().toUpperCase()
+  if (code.startsWith('DCH_')) return true
+  return (
+    isGroceryCategoryName(item.Danh_muc_cha) ||
+    isGroceryCategoryName(item._danhMucChaVi) ||
+    isGroceryCategoryName(item?.i18n?.vi?.Danh_muc_cha)
+  )
+}
+
+function getCustomCardIcon(parentViKey = '') {
+  if (!parentViKey || isGroceryCategoryName(parentViKey)) {
+    return 'ri-shopping-basket-2-fill'
+  }
+  const norm = String(parentViKey)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+  if (norm.includes('do uong') || norm.includes('nuoc') || norm.includes('bia') || norm.includes('drink')) {
+    return 'ri-cup-fill'
+  }
+  return 'ri-restaurant-2-fill'
+}
+
+function getCustomCardDisplay(parentViKey = 'ĐI CHỢ HỘ') {
+  const lang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  const cleanParent = String(parentViKey || 'ĐI CHỢ HỘ').trim() || 'ĐI CHỢ HỘ'
+  const isGrocery = isGroceryCategoryName(cleanParent)
+  return resolveCustomOrderCardCopy(activeStorefrontTheme.value, cleanParent, lang, {
+    title: t('grocery.addCustomBtn'),
+    subtitle: isGrocery ? t('grocery.cardSub') : t('grocery.generalCardSub'),
+    buttonText: t('grocery.addCustomBtn'),
+    modalSubtitle: isGrocery ? t('grocery.modalSub') : t('grocery.generalModalSub'),
+  })
+}
+
+const isViewingGroceryCategory = computed(() => {
+  if (selectedItem.value) return false
+  if (activeCategoryMatch.value?.parent?.viKey === 'ĐI CHỢ HỘ') return true
+  return isGroceryCategoryName(currentCategory.value)
+})
+
+const isGroceryCustomCardActive = computed(() =>
+  isCustomOrderCardEnabledFor(activeStorefrontTheme.value, 'ĐI CHỢ HỘ', ''),
+)
+
+const activeCustomSubViKey = computed(() => {
+  const subs = activeCategoryMatch.value?.parent?.subCategories || []
+  const matched = subs.find((s) => s.label === currentSubCategory.value)
+  return matched?.viKey || ''
+})
+
+const hasGroceryInCart = computed(() => cartItems.value.some((item) => isGroceryItem(item)))
+
+const showCustomGroceryModal = ref(false)
+const customGroceryName = ref('')
+const customGroceryQty = ref(1)
+const customGroceryUnit = ref('')
+const customGroceryNote = ref('')
+const customGroceryParentViKey = ref('ĐI CHỢ HỘ')
+const customGroceryParentLabel = ref('')
+const customGrocerySubLabel = ref('')
+const customGrocerySubViKey = ref('')
+
+const isCustomModalGrocery = computed(
+  () => !customGroceryParentViKey.value || isGroceryCategoryName(customGroceryParentViKey.value),
+)
+
+const customModalCopy = computed(() =>
+  getCustomCardDisplay(customGroceryParentViKey.value || 'ĐI CHỢ HỘ'),
+)
+
+const customModalIcon = computed(() =>
+  getCustomCardIcon(customGroceryParentViKey.value || 'ĐI CHỢ HỘ'),
+)
+
+const customModalContextBadge = computed(() => {
+  if (customGrocerySubLabel.value) return customGrocerySubLabel.value
+  if (!isCustomModalGrocery.value) {
+    return customGroceryParentLabel.value || customGroceryParentViKey.value
+  }
+  return ''
+})
+
+const GROCERY_SUB_EXAMPLES = {
+  'Thịt heo': {
+    vi: ['Thịt nạc thăn', 'Mỡ heo', 'Sườn non', 'Xương cục'],
+    en: ['Pork tenderloin', 'Pork fat', 'Baby back ribs', 'Pork neck bones'],
+    'zh-CN': ['猪里脊', '猪肥肉', '猪小排', '筒子骨'],
+    fil: ['Lomo ng baboy', 'Taba ng baboy', 'Liempo ribs', 'Buto-buto'],
+    ko: ['돼지 안심', '돼지 비계', '등갈비', '사골 뼈'],
+  },
+  'Gà - Vịt - Ngan': {
+    vi: ['Trứng gà', 'Trứng vịt lộn', 'Cánh gà', 'Chân gà'],
+    en: ['Chicken eggs', 'Balut eggs', 'Chicken wings', 'Chicken feet'],
+    'zh-CN': ['鸡蛋', '毛蛋', '鸡翅', '鸡爪'],
+    fil: ['Itlog ng manok', 'Balut', 'Pakpak ng manok', 'Paa ng manok'],
+    ko: ['달걀', '발룻', '닭날개', '닭발'],
+  },
+  'Hải sản tươi sống': {
+    vi: ['Cá hồi', 'Ghẹ sống', 'Cua thịt', 'Bạch tuộc'],
+    en: ['Fresh salmon', 'Live blue crab', 'Mud crab', 'Octopus'],
+    'zh-CN': ['三文鱼', '活梭子蟹', '肉蟹', '章鱼'],
+    fil: ['Salmon', 'Alimasag', 'Alimango', 'Pugita'],
+    ko: ['생연어', '활 꽃게', '머드크랩', '문어'],
+  },
+  'Bò - Dê': {
+    vi: ['Thăn bò', 'Gân bò', 'Sườn bò', 'Gầu bò'],
+    en: ['Beef tenderloin', 'Beef tendon', 'Beef ribs', 'Beef brisket'],
+    'zh-CN': ['牛里脊', '牛筋', '牛排骨', '牛腩'],
+    fil: ['Beef tenderloin', 'Litid ng baka', 'Tadyang ng baka', 'Beef brisket'],
+    ko: ['소 안심', '소 힘줄', '소갈비', '차돌박이'],
+  },
+  Rau: {
+    vi: ['Hành lá', 'Rau thơm', 'Cà chua', 'Gừng', 'Trái cây'],
+    en: ['Green onion', 'Fresh herbs', 'Tomatoes', 'Ginger', 'Fruits'],
+    'zh-CN': ['小葱', '香菜', '番茄', '生姜', '水果'],
+    fil: ['Sibuyas dahon', 'Mga herbs', 'Kamatis', 'Luya', 'Prutas'],
+    ko: ['쪽파', '향채', '토마토', '생강', '과일'],
+  },
+}
+
+const groceryQuickExamples = computed(() => {
+  const subKey = String(customGrocerySubViKey.value || '').trim()
+  const lang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  if (subKey && GROCERY_SUB_EXAMPLES[subKey]) {
+    const group = GROCERY_SUB_EXAMPLES[subKey]
+    return group[lang] || group.vi || []
+  }
+  return String(t('grocery.quickExamples') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+})
+
+function openCustomGroceryModal(
+  prefillName = '',
+  { parentViKey = 'ĐI CHỢ HỘ', parentLabel = '', subLabel = '', subViKey = '' } = {},
+) {
+  if (isOrderLocked.value && !isOrderTerminal.value) {
+    openLockedOrderContactPrompt()
+    return
+  }
+  customGroceryName.value = String(prefillName || '').trim()
+  customGroceryQty.value = 1
+  customGroceryUnit.value = ''
+  customGroceryNote.value = ''
+  customGroceryParentViKey.value = String(parentViKey || 'ĐI CHỢ HỘ').trim() || 'ĐI CHỢ HỘ'
+  customGroceryParentLabel.value = String(parentLabel || '').trim()
+  customGrocerySubLabel.value = String(subLabel || '').trim()
+  customGrocerySubViKey.value = String(subViKey || '').trim()
+  showCustomGroceryModal.value = true
+}
+
+function openEmptySearchCustomModal() {
+  const activeParent = activeCategoryMatch.value?.parent
+  if (
+    activeParent?.viKey &&
+    activeParent.viKey !== 'Sale' &&
+    isCustomOrderCardEnabledFor(activeStorefrontTheme.value, activeParent.viKey, '')
+  ) {
+    openCustomGroceryModal(keyword.value, {
+      parentViKey: activeParent.viKey,
+      parentLabel: activeParent.label || currentCategory.value,
+      subLabel: currentSubCategory.value || '',
+      subViKey: activeCustomSubViKey.value || '',
+    })
+    return
+  }
+  openCustomGroceryModal(keyword.value)
+}
+
+function closeCustomGroceryModal() {
+  showCustomGroceryModal.value = false
+  customGroceryParentViKey.value = 'ĐI CHỢ HỘ'
+  customGroceryParentLabel.value = ''
+  customGrocerySubLabel.value = ''
+  customGrocerySubViKey.value = ''
+}
+
+function openGroceryShopChat() {
+  const target = messagingContactList.value?.[0] || shopContactList.value?.[0]
+  if (target) {
+    openShopChatOnly(target)
+    return
+  }
+  if (isMobile.value) openMobilePanel('contact')
+  else showPcContactModal.value = true
+}
+
+async function submitCustomGrocery() {
+  const cleanName = String(customGroceryName.value || '').trim()
+  if (!cleanName) {
+    triggerToast(t('grocery.nameRequired'), 'warn')
+    return
+  }
+  const qty = Math.max(1, Math.floor(Number(customGroceryQty.value || 1)))
+  const cleanUnit = String(customGroceryUnit.value || '').trim()
+  const cleanNote = String(customGroceryNote.value || '').trim()
+  const parentVi = String(customGroceryParentViKey.value || 'ĐI CHỢ HỘ').trim() || 'ĐI CHỢ HỘ'
+  const isGrocery = isGroceryCategoryName(parentVi)
+  const subTag = String(customGrocerySubViKey.value || customGrocerySubLabel.value || '').trim()
+  const customCategory =
+    subTag && subTag.toLowerCase() !== parentVi.toLowerCase()
+      ? `${parentVi} · ${subTag} (Ngoài menu)`
+      : `${parentVi} (Ngoài menu)`
+  const codePrefix = isGrocery ? 'DCH_CUSTOM_' : 'CUSTOM_'
+  const customCode = `${codePrefix}${Date.now().toString(36).toUpperCase()}_${Math.random().toString(36).slice(2, 5).toUpperCase()}`
+
+  closeCustomGroceryModal()
+  await addToCart(
+    {
+      Ma_hang: customCode,
+      Ten_hang: cleanName,
+      Danh_muc_cha: parentVi,
+      Danh_muc: customCategory,
+      Dvt: cleanUnit,
+      Dvt_custom: Boolean(cleanUnit),
+      Gia_ban: 0,
+      Don_vi_tien_te: cartCurrency.value || 'P',
+      Main_img: '',
+      Trang_thai: 'Còn hàng',
+    },
+    null,
+    {
+      overrideQty: qty,
+      overrideNote: cleanNote,
+      silentEffects: true,
+    },
+  )
+  triggerToast(t('grocery.addedToast', { name: cleanName }), 'success', 3200)
+}
+
 const showCartPriceRangeNote = computed(() => {
-  if (!cartItems.value.some((item) => hasPriceRange(item))) return false
+  if (
+    !cartItems.value.some(
+      (item) => hasPriceRange(item) || isGroceryItem(item) || isPendingQuoteItem(item),
+    )
+  ) {
+    return false
+  }
   if (activeOrderId.value && liveOrderData.value?.meta?.Synced_by_admin) return false
   if (liveStatus.value === 'Hoàn thành' || liveStatus.value === 'Đã hủy') return false
   return true
 })
 
 const cartPriceRangeNote = computed(() => {
+  const hasMarketOrRange = cartItems.value.some(
+    (item) => hasPriceRange(item) || isGroceryItem(item),
+  )
+  if (!hasMarketOrRange) {
+    return t('grocery.generalCartNote')
+  }
   const lang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
   if (lang === 'en') {
     return 'Market prices fluctuate daily — we will weigh your actual order and confirm the final price later.'
@@ -10938,6 +11651,10 @@ async function addToCart(m, evt = null, opts = null) {
       Ten_hang: m.Ten_hang,
       Gia_ban: existingLine?.Gia_ban !== undefined ? Number(existingLine.Gia_ban) : finalPrice(m),
       Don_vi_tien_te: m.Don_vi_tien_te,
+      ...(m.Dvt ? { Dvt: m.Dvt } : {}),
+      ...(m.Dvt_custom ? { Dvt_custom: true } : {}),
+      ...(m.Danh_muc ? { Danh_muc: m.Danh_muc } : {}),
+      ...(m.Danh_muc_cha ? { Danh_muc_cha: m.Danh_muc_cha } : {}),
       Main_img: m.Main_img,
       Ghi_chu: mergedNote,
       Nguoi_dat: authorName,
@@ -10958,6 +11675,10 @@ async function addToCart(m, evt = null, opts = null) {
           Ten_hang: m.Ten_hang,
           Gia_ban: finalPrice(m),
           Don_vi_tien_te: m.Don_vi_tien_te,
+          ...(m.Dvt ? { Dvt: m.Dvt } : {}),
+          ...(m.Dvt_custom ? { Dvt_custom: true } : {}),
+          ...(m.Danh_muc ? { Danh_muc: m.Danh_muc } : {}),
+          ...(m.Danh_muc_cha ? { Danh_muc_cha: m.Danh_muc_cha } : {}),
           Main_img: m.Main_img,
           Ghi_chu: mergedNote,
           Nguoi_dat: authorName,
@@ -11000,6 +11721,8 @@ async function addToCart(m, evt = null, opts = null) {
         lineId: lineKey,
         Ma_hang: m.Ma_hang,
         Ten_hang: m.Ten_hang,
+        ...(m.Danh_muc ? { Danh_muc: m.Danh_muc } : {}),
+        ...(m.Danh_muc_cha ? { Danh_muc_cha: m.Danh_muc_cha } : {}),
         Dvt: m.Dvt,
         Main_img: m.Main_img,
         Don_vi_tien_te: m.Don_vi_tien_te,
@@ -12511,6 +13234,16 @@ async function submitOrderToWebCore({ silentToast = false } = {}) {
       Ten_hang: i.Ten_hang,
       Gia_ban: i.unitPrice,
       Don_vi_tien_te: i.Don_vi_tien_te,
+      ...(i.Dvt ? { Dvt: i.Dvt } : {}),
+      ...(isCustomOffMenuItem(i)
+        ? {
+            Dvt_custom: Boolean(i.Dvt),
+            Danh_muc:
+              i.Danh_muc ||
+              (isCustomGroceryItem(i) ? 'ĐI CHỢ HỘ (Ngoài menu)' : 'Ngoài menu'),
+            ...(i.Danh_muc_cha ? { Danh_muc_cha: i.Danh_muc_cha } : {}),
+          }
+        : {}),
       Main_img: i.Main_img,
       So_luong: i.qty,
       Ghi_chu: i.note || '',
@@ -13517,6 +14250,13 @@ function closeEditQtyModal() {
   editingItem.value = null
 }
 
+async function removeEditingItem() {
+  const target = editingItem.value
+  if (!target) return
+  closeEditQtyModal()
+  await removeItem(target)
+}
+
 async function changeCartItemQtyDirect(item, delta) {
   if (!item || !canModifyCartItem(item)) return
   const nextQty = Number(item.qty || 1) + Number(delta || 0)
@@ -14248,9 +14988,71 @@ const hasSale = computed(() =>
 .dth-right-zone {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
+  justify-content: flex-start;
+  gap: 8px;
   min-width: 0;
+}
+
+/* PC COMPACT CHECK SCAM PILLS (IMMEDIATELY RIGHT OF SEARCH) */
+.dth-pc-scam-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.dth-pc-scam-pill {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--sa-on-primary, #ffffff);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.dth-pc-scam-pill:hover {
+  background: rgba(255, 255, 255, 0.24);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: var(--sa-on-primary, #ffffff);
+  transform: translateY(-1px);
+}
+
+.dth-pc-scam-pill:active {
+  transform: translateY(0);
+}
+
+.dth-pc-scam-ico {
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.dth-pc-scam-pill.is-verify .dth-pc-scam-ico {
+  color: #6ee7b7;
+}
+
+.dth-pc-scam-pill.is-shops .dth-pc-scam-ico {
+  color: #fde047;
+}
+
+.dth-pc-scam-pill.is-alerts .dth-pc-scam-ico {
+  color: #fda4af;
+}
+
+.dth-pc-scam-text {
+  letter-spacing: -0.01em;
 }
 
 .dth-scam-bar {
@@ -14273,7 +15075,6 @@ const hasSale = computed(() =>
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin-right: auto;
   overflow-x: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -14510,11 +15311,26 @@ const hasSale = computed(() =>
   }
 }
 
-@media (min-width: 769px) and (max-width: 1220px) {
+@media (min-width: 769px) and (max-width: 1279px) {
   .dth-inner {
-    grid-template-columns: minmax(0, 1fr) clamp(185px, 19vw, 240px) minmax(0, 1fr);
+    grid-template-columns: auto minmax(165px, 240px) minmax(0, 1fr);
     padding: 0 14px;
     gap: 10px;
+  }
+
+  .dth-pc-scam-bar {
+    gap: 4px;
+  }
+
+  .dth-pc-scam-pill {
+    height: 32px;
+    padding: 0 8px;
+    font-size: 11.5px;
+    gap: 4px;
+  }
+
+  .dth-pc-scam-ico {
+    font-size: 13px;
   }
 
   .dth-scam-btn {
@@ -14546,12 +15362,24 @@ const hasSale = computed(() =>
   }
 }
 
+@media (min-width: 769px) and (max-width: 1020px) {
+  .dth-time {
+    display: none;
+  }
+
+  .dth-primary-nav {
+    gap: 10px;
+    padding-left: 10px;
+  }
+}
+
 /* HEADER RIGHT CONTROLS */
 .dth-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .dth-contact-wrap {
@@ -24811,6 +25639,62 @@ const hasSale = computed(() =>
   color: var(--sa-heading);
 }
 
+.qty-modal-actions {
+  margin-top: 12px;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.qty-modal-actions .save-btn {
+  margin-top: 0;
+  flex: 1;
+  width: auto;
+}
+
+.qty-delete-btn {
+  flex: 0 0 auto;
+  min-width: 96px;
+  padding: 10px 14px;
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.08);
+  color: #dc2626;
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+.qty-delete-btn:hover {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.44);
+}
+
+.qty-delete-btn:active {
+  transform: scale(0.98);
+}
+
+.qty-delete-btn i {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.sa-storefront.theme-dark .qty-delete-btn {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.34);
+  color: #fca5a5;
+}
+
+.sa-storefront.theme-dark .qty-delete-btn:hover {
+  background: rgba(239, 68, 68, 0.26);
+  border-color: rgba(248, 113, 113, 0.52);
+}
+
 .save-btn {
   margin-top: 12px;
   width: 100%;
@@ -26403,6 +27287,729 @@ const hasSale = computed(() =>
   font-size: 13px;
   flex-shrink: 0;
   margin-top: 1px;
+}
+
+/* ===== GROCERY OFF-MENU BANNER, EMPTY SEARCH CTA & CUSTOM MODAL ===== */
+.grocery-custom-banner {
+  margin: 0 0 14px;
+  padding: 12px 15px;
+  border-radius: var(--sa-radius-card, 14px);
+  background: var(--sa-notice-bg);
+  border: 1px solid var(--sa-notice-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gcb-main {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.gcb-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--sa-accent);
+  color: var(--sa-on-accent, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(var(--sa-primary-rgb), 0.24);
+}
+
+.gcb-text {
+  min-width: 0;
+}
+
+.gcb-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 3px;
+}
+
+.gcb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(var(--sa-secondary-rgb), 0.24);
+  color: var(--sa-secondary-deep);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.sa-storefront.theme-dark .gcb-badge {
+  background: rgba(var(--sa-secondary-rgb), 0.22);
+  color: var(--sa-secondary-light);
+}
+
+.gcb-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--sa-heading);
+  line-height: 1.35;
+}
+
+.gcb-sub {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--sa-muted);
+  line-height: 1.4;
+}
+
+.gcb-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.gcb-btn {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.gcb-btn:active {
+  transform: scale(0.98);
+}
+
+.gcb-btn.is-primary {
+  border: none;
+  background: var(--sa-accent);
+  color: var(--sa-on-accent, #ffffff);
+  font-weight: 800;
+  box-shadow: 0 3px 10px rgba(var(--sa-primary-rgb), 0.22);
+}
+
+.gcb-btn.is-primary span {
+  font-weight: 800;
+}
+
+.gcb-btn.is-primary:hover {
+  background: var(--sa-accent-hover);
+}
+
+.gcb-btn.is-outline {
+  border: 1px solid var(--sa-border-green);
+  background: var(--sa-surface);
+  color: var(--sa-accent);
+}
+
+.gcb-btn.is-outline:hover {
+  background: var(--sa-surface-soft);
+}
+
+.empty-grocery-cta {
+  margin: 18px auto 6px;
+  max-width: 500px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--sa-surface);
+  border: 1px dashed var(--sa-border-green);
+  text-align: left;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+
+.sa-storefront.theme-dark .empty-grocery-cta {
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.egc-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.egc-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--sa-surface-soft);
+  color: var(--sa-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.egc-text strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--sa-heading);
+  margin-bottom: 3px;
+  line-height: 1.35;
+}
+
+.egc-text p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sa-muted);
+  line-height: 1.45;
+}
+
+.egc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cart-quote-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.sa-storefront.theme-dark .cart-quote-pill {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fde68a;
+}
+
+.sc-subtotal.is-quote-later,
+.fcm-item-subtotal.is-quote-later,
+.mps-item-total.is-quote-later {
+  color: #d97706 !important;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sa-storefront.theme-dark .sc-subtotal.is-quote-later,
+.sa-storefront.theme-dark .fcm-item-subtotal.is-quote-later,
+.sa-storefront.theme-dark .mps-item-total.is-quote-later {
+  color: #fbbf24 !important;
+}
+
+.custom-grocery-modal {
+  width: 410px;
+  max-width: 94%;
+  padding: 20px;
+  text-align: left;
+}
+
+.cgm-header {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding-right: 26px;
+  margin-bottom: 14px;
+}
+
+.cgm-header-ico {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--sa-accent);
+  color: var(--sa-on-accent, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  flex-shrink: 0;
+}
+
+.cgm-title {
+  margin: 0 0 2px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--sa-heading);
+  line-height: 1.25;
+}
+
+.cgm-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--sa-muted);
+  line-height: 1.4;
+}
+
+.cgm-form {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.cgm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cgm-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--sa-text);
+}
+
+.cgm-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.cgm-examples {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.cgm-ex-lbl {
+  font-size: 11px;
+  color: var(--sa-muted);
+  margin-right: 2px;
+}
+
+.cgm-ex-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--sa-border-strong);
+  background: var(--sa-surface-2);
+  color: var(--sa-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.cgm-ex-chip:hover {
+  border-color: var(--sa-accent);
+  background: var(--sa-surface-soft);
+  color: var(--sa-accent);
+}
+
+.cgm-row-2 {
+  display: grid;
+  grid-template-columns: 126px minmax(0, 1fr);
+  gap: 10px;
+  align-items: end;
+}
+
+.cgm-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 38px;
+  border: 1px solid var(--sa-input-border);
+  border-radius: 10px;
+  background: var(--sa-input-bg);
+  overflow: hidden;
+}
+
+.cgm-stepper button {
+  width: 34px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--sa-accent);
+  font-size: 17px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cgm-stepper button:hover {
+  background: var(--sa-surface-soft);
+}
+
+.cgm-stepper input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--sa-heading);
+  outline: none;
+}
+
+.cgm-hint {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sa-surface-2);
+  border: 1px dashed var(--sa-border-strong);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--sa-muted);
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.cgm-hint i {
+  color: var(--sa-accent);
+  font-size: 14px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.cgm-submit-btn {
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.cgm-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.cgm-title-row .cgm-title {
+  margin: 0;
+}
+
+.cgm-sub-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sa-surface-soft);
+  border: 1px solid var(--sa-border-green);
+  color: var(--sa-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+/* STYLE A: OFF-MENU GROCERY CARD AT END OF EACH GROCERY SUBCATEGORY (SYNCED TO ADMIN THEME) */
+.card-border.is-grocery-custom-slot {
+  height: 100%;
+}
+
+.card.grocery-custom-card {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  font-family: inherit;
+  text-align: center;
+  border-radius: var(--sa-radius-card, 14px);
+  background: var(--sa-top-header-bg);
+  color: var(--sa-on-primary, #ffffff);
+  border: 1px solid rgba(var(--sa-secondary-rgb), 0.36);
+  box-shadow: 0 8px 22px rgba(var(--sa-primary-deep-rgb), 0.22);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.card.grocery-custom-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(var(--sa-secondary-rgb), 0.72);
+  box-shadow: var(--sa-card-hover-shadow);
+  filter: brightness(1.03);
+}
+
+.gcc-visual {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: radial-gradient(circle at 50% 52%, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gcc-icon-ring {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  color: var(--sa-on-primary, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 27px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+  transition: transform 0.2s ease, background-color 0.2s ease;
+}
+
+.card.grocery-custom-card:hover .gcc-icon-ring {
+  transform: scale(1.07);
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.gcc-plus-dot {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background: var(--sa-secondary, #facc15);
+  color: var(--sa-on-secondary, #0f172a);
+  border: 2px solid var(--sa-primary-dark, #065f46);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.gcc-body {
+  padding: 6px 12px 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1;
+}
+
+.gcc-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--sa-on-primary, #ffffff);
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.gcc-sub {
+  font-size: 11.5px;
+  color: var(--sa-on-primary-muted, rgba(255, 255, 255, 0.86));
+  line-height: 1.35;
+}
+
+.gcc-cta {
+  margin-top: auto;
+  width: 100%;
+  min-height: 37px;
+  padding: 7px 10px;
+  border-radius: var(--sa-radius-btn, 10px);
+  background: var(--sa-secondary, #facc15);
+  border: none;
+  color: var(--sa-on-secondary, #0f172a);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+  transition: background-color 0.16s ease, transform 0.14s ease;
+}
+
+.gcc-cta strong {
+  font-weight: 800;
+  color: inherit;
+}
+
+.gcc-cta i {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.card.grocery-custom-card:hover .gcc-cta {
+  background: var(--sa-secondary-bright, #fde047);
+}
+
+/* MENU BOARD MODE: INLINE OFF-MENU ROW INSIDE .mb-items-grid (CLEAN AIRY THEME-SYNCED) */
+.mb-row.is-custom-order {
+  background: linear-gradient(
+    135deg,
+    rgba(var(--sa-primary-rgb), 0.085) 0%,
+    rgba(var(--sa-primary-rgb), 0.04) 68%,
+    rgba(var(--sa-secondary-rgb), 0.1) 100%
+  );
+  color: var(--sa-price);
+  border: 1px solid rgba(var(--sa-primary-rgb), 0.22);
+  box-shadow: 0 2px 6px rgba(var(--sa-primary-rgb), 0.06);
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+}
+
+.mb-row.is-custom-order:hover {
+  background: linear-gradient(
+    135deg,
+    rgba(var(--sa-primary-rgb), 0.14) 0%,
+    rgba(var(--sa-primary-rgb), 0.075) 68%,
+    rgba(var(--sa-secondary-rgb), 0.16) 100%
+  );
+  border-color: rgba(var(--sa-primary-rgb), 0.44);
+  box-shadow: 0 4px 12px rgba(var(--sa-primary-rgb), 0.12);
+  transform: translateY(-1px);
+}
+
+.sa-storefront.theme-dark .mb-row.is-custom-order {
+  background: linear-gradient(
+    135deg,
+    rgba(var(--sa-primary-bright-rgb), 0.14) 0%,
+    rgba(var(--sa-primary-bright-rgb), 0.07) 68%,
+    rgba(var(--sa-secondary-rgb), 0.1) 100%
+  );
+  border-color: rgba(var(--sa-primary-bright-rgb), 0.28);
+  box-shadow: none;
+}
+
+.sa-storefront.theme-dark .mb-row.is-custom-order:hover {
+  background: linear-gradient(
+    135deg,
+    rgba(var(--sa-primary-bright-rgb), 0.2) 0%,
+    rgba(var(--sa-primary-bright-rgb), 0.11) 68%,
+    rgba(var(--sa-secondary-rgb), 0.15) 100%
+  );
+  border-color: rgba(var(--sa-primary-bright-rgb), 0.48);
+}
+
+.mb-row.is-custom-order:focus-visible {
+  outline: 2px solid var(--sa-accent);
+  outline-offset: 2px;
+}
+
+.mb-custom-name-wrap {
+  flex-wrap: nowrap;
+  gap: 6px;
+  max-width: 65%;
+}
+
+.mb-custom-ico {
+  font-size: 16px;
+  color: var(--sa-accent);
+  flex-shrink: 0;
+}
+
+.sa-storefront .mb-name.mb-custom-name,
+.mb-name.mb-custom-name {
+  font-weight: 800;
+  color: var(--sa-price);
+}
+
+.mb-leader.mb-custom-leader {
+  border-bottom-color: rgba(var(--sa-primary-rgb), 0.34);
+  opacity: 0.65;
+}
+
+.mb-custom-quote {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--sa-surface);
+  border: 1px solid rgba(var(--sa-primary-rgb), 0.24);
+  color: var(--sa-price);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.sa-storefront.theme-dark .mb-custom-quote {
+  background: rgba(var(--sa-primary-bright-rgb), 0.14);
+  border-color: rgba(var(--sa-primary-bright-rgb), 0.32);
+}
+
+.mb-add-btn.mb-custom-add-btn {
+  background: var(--sa-accent);
+  color: var(--sa-on-accent, #ffffff);
+  font-weight: 800;
+  box-shadow: 0 2px 8px rgba(var(--sa-primary-rgb), 0.24);
+  pointer-events: none;
+}
+
+.mb-row.is-custom-order:hover .mb-custom-add-btn {
+  background: var(--sa-accent-hover);
+  transform: scale(1.08);
+}
+
+@media (max-width: 768px) {
+  .mb-row.is-custom-order {
+    margin-top: 4px;
+  }
+
+  .mb-custom-name-wrap {
+    max-width: 62%;
+  }
+
+  .mb-custom-quote {
+    font-size: 10.5px;
+    padding: 2px 6px;
+  }
+}
+
+@media (max-width: 768px) {
+  .gcc-icon-ring {
+    width: 46px;
+    height: 46px;
+    border-radius: 13px;
+    font-size: 22px;
+  }
+
+  .gcc-title {
+    font-size: 12.5px;
+  }
+
+  .gcc-sub {
+    font-size: 10.5px;
+  }
+
+  .gcc-cta {
+    min-height: 32px;
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+}
+
+@media (max-width: 768px) {
+  .grocery-custom-banner {
+    padding: 11px 12px;
+    gap: 10px;
+  }
+
+  .gcb-actions {
+    width: 100%;
+  }
+
+  .gcb-btn.is-primary {
+    flex: 1;
+  }
+
+  .cgm-row-2 {
+    grid-template-columns: 118px minmax(0, 1fr);
+  }
 }
 
 .sa-plain-link {

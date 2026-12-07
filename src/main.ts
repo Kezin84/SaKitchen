@@ -11,3 +11,4 @@ app.use(router)
 app.use(i18n)
 
 app.mount('#app')
+;(window as unknown as { __hideAppLoader?: () => void }).__hideAppLoader?.()

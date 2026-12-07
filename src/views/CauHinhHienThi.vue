@@ -1,9 +1,10 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { getOneSheet, dispatchAction } from '@/config/api'
-import { normalizeDisplayConfig } from '@/utils/displayOrder'
+import { normalizeDisplayConfig, buildCategoryHierarchy } from '@/utils/displayOrder'
 import {
   DEFAULT_STOREFRONT_THEME,
+  DEFAULT_CUSTOM_ORDER_PARENT_KEY,
   STOREFRONT_THEME_PRESETS,
   SURFACE_STYLE_OPTIONS,
   CARD_RADIUS_OPTIONS,
@@ -11,6 +12,9 @@ import {
   INTRO_SPLASH_MODE_OPTIONS,
   MENU_VIEW_MODE_OPTIONS,
   normalizeThemeConfig,
+  normalizeGroceryCardCopy,
+  normalizeCustomOrderCards,
+  resolveCustomOrderCardCopy,
   buildStorefrontThemeVars,
   sanitizeHexColor,
   saveCachedStorefrontTheme,
@@ -58,8 +62,415 @@ const shopBrand = ref({
   logo: localStorage.getItem('NCC_LOGO') || '/logo-sa.jpg',
 })
 
-const savedTheme = ref({ ...DEFAULT_STOREFRONT_THEME })
-const draft = ref({ ...DEFAULT_STOREFRONT_THEME })
+const savedTheme = ref(normalizeThemeConfig(DEFAULT_STOREFRONT_THEME))
+const draft = ref(normalizeThemeConfig(DEFAULT_STOREFRONT_THEME))
+
+const GROCERY_LANG_TABS = [
+  { code: 'vi', label: 'Tiếng Việt' },
+  { code: 'en', label: 'English' },
+  { code: 'zh-CN', label: '中文' },
+  { code: 'fil', label: 'Filipino' },
+  { code: 'ko', label: '한국어' },
+]
+
+const GROCERY_DEFAULT_COPY = {
+  vi: {
+    title: 'Thêm món ngoài menu',
+    subtitle: 'Hàng tươi 100% · Báo giá sau',
+    buttonText: 'Thêm món ngoài menu',
+    modalSubtitle: 'Hàng tươi 100% chọn kỹ mỗi ngày — vui lòng đặt trước 23h đêm.',
+  },
+  en: {
+    title: 'Add off-menu item',
+    subtitle: '100% fresh · Quote later',
+    buttonText: 'Add off-menu item',
+    modalSubtitle: '100% fresh daily market shopping — please order before 11:00 PM.',
+  },
+  'zh-CN': {
+    title: '添加菜单外食材',
+    subtitle: '100%新鲜 · 称重报价',
+    buttonText: '添加菜单外食材',
+    modalSubtitle: '100%每日市场新鲜采购，请于每晚23:00前下单。',
+  },
+  fil: {
+    title: 'Magdagdag ng wala sa menu',
+    subtitle: '100% sariwa · Presyo mamaya',
+    buttonText: 'Magdagdag ng wala sa menu',
+    modalSubtitle: '100% sariwa araw-araw — mangyaring umorder bago mag-11:00 PM.',
+  },
+  ko: {
+    title: '메뉴 외 품목 추가',
+    subtitle: '100% 신선 · 계량 후 안내',
+    buttonText: '메뉴 외 품목 추가',
+    modalSubtitle: '매일 100% 신선한 식재료를 선별합니다 — 밤 11시(23시) 전까지 주문해 주세요.',
+  },
+}
+
+const GENERAL_DEFAULT_COPY = {
+  vi: {
+    title: 'Thêm món ngoài menu',
+    subtitle: 'Đặt làm / mua theo yêu cầu · Báo giá sau',
+    buttonText: 'Thêm món ngoài menu',
+    modalSubtitle: 'Bếp nhận làm hoặc mua theo yêu cầu 24/24 — quán xác nhận & báo giá lại sau nhé.',
+  },
+  en: {
+    title: 'Add off-menu item',
+    subtitle: 'Made or sourced on request · Quote later',
+    buttonText: 'Add off-menu item',
+    modalSubtitle: 'Available 24/7 on request — our shop will confirm & quote the final price shortly.',
+  },
+  'zh-CN': {
+    title: '添加菜单外食材',
+    subtitle: '按需现做/代买 · 确认后报价',
+    buttonText: '添加菜单外食材',
+    modalSubtitle: '全天候24小时接受定制/代买需求 — 商家确认后为您报价。',
+  },
+  fil: {
+    title: 'Magdagdag ng wala sa menu',
+    subtitle: 'Gagawa o bibilhin sa request · Presyo mamaya',
+    buttonText: 'Magdagdag ng wala sa menu',
+    modalSubtitle: '24/7 tumatanggap ng special request — kukumpirmahin ng shop ang presyo.',
+  },
+  ko: {
+    title: '메뉴 외 품목 추가',
+    subtitle: '요청 맞춤 조리/구매 · 확인 후 안내',
+    buttonText: '메뉴 외 품목 추가',
+    modalSubtitle: '24시간 맞춤 주문/구매 가능 — 매장 확인 후 최종 금액을 안내해 드립니다.',
+  },
+}
+
+function normalizeAsciiText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim()
+}
+
+function isGroceryParentKey(parentViKey) {
+  const norm = normalizeAsciiText(parentViKey)
+  return (
+    norm.includes('di cho ho') ||
+    norm.includes('di cho') ||
+    norm.includes('grocery') ||
+    norm.includes('market')
+  )
+}
+
+function getParentCardIcon(parentViKey) {
+  const norm = normalizeAsciiText(parentViKey)
+  if (isGroceryParentKey(parentViKey)) return 'ri-shopping-basket-2-fill'
+  if (norm.includes('do uong') || norm.includes('nuoc') || norm.includes('bia') || norm.includes('drink')) {
+    return 'ri-cup-fill'
+  }
+  return 'ri-restaurant-2-fill'
+}
+
+const catalogCategoryTree = ref([])
+const selectedCustomCardParent = ref(DEFAULT_CUSTOM_ORDER_PARENT_KEY)
+const groceryLangTab = ref('vi')
+
+const customCardParentNodes = computed(() => {
+  const nodes = []
+  const seen = new Set()
+  for (const node of catalogCategoryTree.value || []) {
+    const viKey = String(node?.viKey || node?.label || '').trim()
+    if (!viKey || viKey === 'Sale') continue
+    const dedupe = viKey.toLowerCase()
+    if (seen.has(dedupe)) continue
+    seen.add(dedupe)
+    nodes.push({
+      viKey,
+      label: String(node.label || viKey).trim(),
+      count: Number(node.count || 0),
+      subCategories: Array.isArray(node.subCategories)
+        ? node.subCategories.map((s) => ({
+            viKey: String(s?.viKey || s?.label || '').trim(),
+            label: String(s?.label || s?.viKey || '').trim(),
+            count: Number(s?.count || 0),
+          }))
+        : [],
+    })
+  }
+  const rules = normalizedDraft.value.customOrderCards?.rules || []
+  for (const r of rules) {
+    const viKey = String(r?.parentViKey || '').trim()
+    if (!viKey) continue
+    const dedupe = viKey.toLowerCase()
+    if (seen.has(dedupe)) continue
+    seen.add(dedupe)
+    nodes.push({
+      viKey,
+      label: viKey,
+      count: 0,
+      subCategories: (r.enabledSubs || []).map((s) => ({ viKey: s, label: s, count: 0 })),
+    })
+  }
+  if (!nodes.length) {
+    nodes.push({
+      viKey: DEFAULT_CUSTOM_ORDER_PARENT_KEY,
+      label: DEFAULT_CUSTOM_ORDER_PARENT_KEY,
+      count: 0,
+      subCategories: [],
+    })
+  }
+  return nodes
+})
+
+function getRuleForParent(parentViKey) {
+  const cleanKey = String(parentViKey || '').trim()
+  const target = cleanKey.toLowerCase()
+  const rules = normalizedDraft.value.customOrderCards?.rules || []
+  const matched = rules.find((r) => String(r?.parentViKey || '').trim().toLowerCase() === target)
+  if (matched) return matched
+  return {
+    parentViKey: cleanKey,
+    enabled: false,
+    subMode: 'all',
+    enabledSubs: [],
+    copy: normalizeGroceryCardCopy(null),
+  }
+}
+
+function isParentCustomCardEnabled(parentNode) {
+  if (!parentNode) return false
+  const rule = getRuleForParent(parentNode.viKey)
+  if (!rule.enabled) return false
+  if (rule.subMode === 'all') return true
+  const subs = parentNode.subCategories || []
+  if (!subs.length) return rule.enabledSubs.length > 0
+  return subs.some((s) => isSubChecked(parentNode, s.viKey)) || rule.enabledSubs.length > 0
+}
+
+function isSubChecked(parentNode, subViKey) {
+  if (!parentNode || !subViKey) return false
+  const rule = getRuleForParent(parentNode.viKey)
+  if (!rule.enabled) return false
+  if (rule.subMode === 'all') return true
+  const target = String(subViKey || '').trim().toLowerCase()
+  return (rule.enabledSubs || []).some((s) => String(s || '').trim().toLowerCase() === target)
+}
+
+function getParentCustomCardSummary(parentNode) {
+  if (!parentNode) return 'Đang tắt'
+  const rule = getRuleForParent(parentNode.viKey)
+  if (!isParentCustomCardEnabled(parentNode)) return 'Đang tắt'
+  const subs = parentNode.subCategories || []
+  if (!subs.length) return 'Đang bật'
+  if (rule.subMode === 'all') return `Bật toàn bộ (${subs.length} mục con)`
+  const activeCount = subs.filter((s) => isSubChecked(parentNode, s.viKey)).length
+  return `Bật ${activeCount}/${subs.length} mục con`
+}
+
+function hasRuleCustomCopyForLang(rule, langCode) {
+  const entry = rule?.copy?.[langCode]
+  if (!entry) return false
+  return Boolean(entry.title || entry.subtitle || entry.buttonText || entry.modalSubtitle)
+}
+
+function hasParentCustomCopy(parentViKey) {
+  const rule = getRuleForParent(parentViKey)
+  return GROCERY_LANG_TABS.some((lt) => hasRuleCustomCopyForLang(rule, lt.code))
+}
+
+const enabledCustomCardParentCount = computed(
+  () => customCardParentNodes.value.filter((n) => isParentCustomCardEnabled(n)).length,
+)
+
+function mutateParentRule(parentViKey, updater) {
+  const cleanKey = String(parentViKey || '').trim()
+  if (!cleanKey) return
+  const currentCfg = normalizeCustomOrderCards(
+    draft.value.customOrderCards,
+    draft.value.groceryCardCopy,
+  )
+  const rules = currentCfg.rules.map((r) => ({
+    ...r,
+    enabledSubs: [...(r.enabledSubs || [])],
+    copy: normalizeGroceryCardCopy(r.copy),
+  }))
+  const idx = rules.findIndex(
+    (r) => String(r.parentViKey || '').trim().toLowerCase() === cleanKey.toLowerCase(),
+  )
+  const existing =
+    idx >= 0
+      ? rules[idx]
+      : {
+          parentViKey: cleanKey,
+          enabled: false,
+          subMode: 'all',
+          enabledSubs: [],
+          copy: normalizeGroceryCardCopy(null),
+        }
+  const updated = updater({
+    ...existing,
+    parentViKey: existing.parentViKey || cleanKey,
+    enabledSubs: [...(existing.enabledSubs || [])],
+    copy: normalizeGroceryCardCopy(existing.copy),
+  })
+  if (idx >= 0) {
+    rules[idx] = updated
+  } else {
+    rules.push(updated)
+  }
+  const nextCustomOrderCards = normalizeCustomOrderCards(
+    { configured: true, rules },
+    draft.value.groceryCardCopy,
+  )
+  const nextDraft = {
+    ...draft.value,
+    customOrderCards: nextCustomOrderCards,
+  }
+  if (isGroceryParentKey(cleanKey)) {
+    nextDraft.groceryCardCopy = normalizeGroceryCardCopy(updated.copy)
+  }
+  draft.value = nextDraft
+}
+
+function toggleParentCustomCard(parentNode) {
+  if (!parentNode?.viKey) return
+  const willEnable = !isParentCustomCardEnabled(parentNode)
+  mutateParentRule(parentNode.viKey, (rule) => {
+    if (willEnable) {
+      return {
+        ...rule,
+        enabled: true,
+        subMode: 'all',
+        enabledSubs: [],
+      }
+    }
+    return {
+      ...rule,
+      enabled: false,
+    }
+  })
+  if (willEnable) {
+    selectedCustomCardParent.value = parentNode.viKey
+  }
+}
+
+function setParentAllSubs(parentNode) {
+  if (!parentNode?.viKey) return
+  selectedCustomCardParent.value = parentNode.viKey
+  mutateParentRule(parentNode.viKey, (rule) => ({
+    ...rule,
+    enabled: true,
+    subMode: 'all',
+    enabledSubs: [],
+  }))
+}
+
+function toggleSubCustomCard(parentNode, subViKey) {
+  if (!parentNode?.viKey || !subViKey) return
+  selectedCustomCardParent.value = parentNode.viKey
+  const allSubKeys = (parentNode.subCategories || []).map((s) => s.viKey).filter(Boolean)
+  const targetLower = String(subViKey).trim().toLowerCase()
+
+  mutateParentRule(parentNode.viKey, (rule) => {
+    if (!rule.enabled) {
+      if (allSubKeys.length <= 1) {
+        return { ...rule, enabled: true, subMode: 'all', enabledSubs: [] }
+      }
+      return { ...rule, enabled: true, subMode: 'selected', enabledSubs: [subViKey] }
+    }
+
+    if (rule.subMode === 'all') {
+      const remaining = allSubKeys.filter((k) => k.toLowerCase() !== targetLower)
+      if (!remaining.length) {
+        return { ...rule, enabled: false, subMode: 'selected', enabledSubs: [] }
+      }
+      return { ...rule, enabled: true, subMode: 'selected', enabledSubs: remaining }
+    }
+
+    const exists = (rule.enabledSubs || []).some(
+      (s) => String(s || '').trim().toLowerCase() === targetLower,
+    )
+    let nextSubs
+    if (exists) {
+      nextSubs = (rule.enabledSubs || []).filter(
+        (s) => String(s || '').trim().toLowerCase() !== targetLower,
+      )
+    } else {
+      nextSubs = [...(rule.enabledSubs || []), subViKey]
+    }
+    if (!nextSubs.length) {
+      return { ...rule, enabled: false, subMode: 'selected', enabledSubs: [] }
+    }
+    const allCovered =
+      allSubKeys.length > 0 &&
+      allSubKeys.every((k) =>
+        nextSubs.some((s) => String(s || '').trim().toLowerCase() === k.toLowerCase()),
+      )
+    if (allCovered) {
+      return { ...rule, enabled: true, subMode: 'all', enabledSubs: [] }
+    }
+    return { ...rule, enabled: true, subMode: 'selected', enabledSubs: nextSubs }
+  })
+}
+
+const activeCustomCardParentNode = computed(
+  () =>
+    customCardParentNodes.value.find(
+      (n) => n.viKey.toLowerCase() === String(selectedCustomCardParent.value || '').toLowerCase(),
+    ) || customCardParentNodes.value[0],
+)
+
+const activeCustomCardRule = computed(() =>
+  getRuleForParent(activeCustomCardParentNode.value?.viKey || DEFAULT_CUSTOM_ORDER_PARENT_KEY),
+)
+
+const activeGroceryDraft = computed(() => {
+  const map = activeCustomCardRule.value.copy || normalizeGroceryCardCopy(null)
+  return (
+    map[groceryLangTab.value] || {
+      title: '',
+      subtitle: '',
+      buttonText: '',
+      modalSubtitle: '',
+    }
+  )
+})
+
+const activeGroceryDefault = computed(() => {
+  const table = isGroceryParentKey(activeCustomCardParentNode.value?.viKey)
+    ? GROCERY_DEFAULT_COPY
+    : GENERAL_DEFAULT_COPY
+  return table[groceryLangTab.value] || table.vi
+})
+
+const activeGroceryPreview = computed(() =>
+  resolveCustomOrderCardCopy(
+    normalizedDraft.value,
+    activeCustomCardParentNode.value?.viKey || DEFAULT_CUSTOM_ORDER_PARENT_KEY,
+    groceryLangTab.value,
+    activeGroceryDefault.value,
+  ),
+)
+
+function updateGroceryCardField(field, value) {
+  const parentKey = activeCustomCardParentNode.value?.viKey || DEFAULT_CUSTOM_ORDER_PARENT_KEY
+  const lang = groceryLangTab.value
+  mutateParentRule(parentKey, (rule) => {
+    const nextCopy = normalizeGroceryCardCopy(rule.copy)
+    nextCopy[lang] = {
+      ...(nextCopy[lang] || { title: '', subtitle: '', buttonText: '', modalSubtitle: '' }),
+      [field]: String(value ?? ''),
+    }
+    return { ...rule, copy: nextCopy }
+  })
+}
+
+function resetActiveGroceryLangCopy() {
+  const parentKey = activeCustomCardParentNode.value?.viKey || DEFAULT_CUSTOM_ORDER_PARENT_KEY
+  const lang = groceryLangTab.value
+  mutateParentRule(parentKey, (rule) => {
+    const nextCopy = normalizeGroceryCardCopy(rule.copy)
+    nextCopy[lang] = { title: '', subtitle: '', buttonText: '', modalSubtitle: '' }
+    return { ...rule, copy: nextCopy }
+  })
+}
 
 // Local preview toggles (so admin can test Light/Dark, Mobile/Desktop, and View Mode)
 const previewDevice = ref('mobile') // 'desktop' | 'mobile'
@@ -161,6 +572,8 @@ function themeComparableKey(cfg) {
     introTransition: cfg.introTransition,
     introCustomTitle: cfg.introCustomTitle,
     introCustomSubtitle: cfg.introCustomSubtitle,
+    groceryCardCopy: cfg.groceryCardCopy,
+    customOrderCards: cfg.customOrderCards,
   })
 }
 
@@ -240,14 +653,14 @@ function setDefaultMenuViewMode(mode) {
 }
 
 function resetToDefault() {
-  draft.value = { ...DEFAULT_STOREFRONT_THEME }
+  draft.value = normalizeThemeConfig(DEFAULT_STOREFRONT_THEME)
   previewColorScheme.value = DEFAULT_STOREFRONT_THEME.defaultColorScheme
   previewMenuViewMode.value = DEFAULT_STOREFRONT_THEME.defaultMenuViewMode
   showAlert('Đã đặt lại về giao diện mặc định (Xanh Ngọc – Vàng). Nhấn "Lưu & Áp dụng" để đồng bộ.', 'info')
 }
 
 function discardDraftChanges() {
-  draft.value = { ...normalizedSaved.value }
+  draft.value = normalizeThemeConfig(normalizedSaved.value)
   previewColorScheme.value = normalizedSaved.value.defaultColorScheme || 'light'
   previewMenuViewMode.value = normalizedSaved.value.defaultMenuViewMode || 'card'
 }
@@ -255,16 +668,37 @@ function discardDraftChanges() {
 async function loadConfig() {
   loading.value = true
   try {
-    const [cfgRes, logoRes] = await Promise.all([
+    const [cfgRes, logoRes, menuRes] = await Promise.all([
       getOneSheet('display_config'),
       getOneSheet('logo'),
+      getOneSheet('hang_hoa'),
     ])
     const cfg = normalizeDisplayConfig(cfgRes?.data || [])
     const theme = normalizeThemeConfig(cfg.themeConfig)
-    savedTheme.value = { ...theme }
-    draft.value = { ...theme }
+    savedTheme.value = normalizeThemeConfig(theme)
+    draft.value = normalizeThemeConfig(theme)
     previewColorScheme.value = theme.defaultColorScheme || 'light'
     previewMenuViewMode.value = theme.defaultMenuViewMode || 'card'
+
+    const rawMenuRows = Array.isArray(menuRes?.data) ? menuRes.data : []
+    const visibleItems = rawMenuRows.filter((item) => {
+      if (!item || typeof item !== 'object') return false
+      if (item.Is_hidden === true || String(item.Is_hidden) === 'true') return false
+      const st = String(item.Trang_thai || '').trim()
+      if (st === 'Ẩn' || st === 'Ngừng bán') return false
+      return true
+    })
+    catalogCategoryTree.value = buildCategoryHierarchy(visibleItems, 'vi', cfg, false).filter(
+      (node) => node?.viKey && node.viKey !== 'Sale',
+    )
+    const nodes = customCardParentNodes.value
+    const hasCurrent = nodes.some(
+      (n) => n.viKey.toLowerCase() === String(selectedCustomCardParent.value || '').toLowerCase(),
+    )
+    if (!hasCurrent && nodes.length) {
+      const groceryNode = nodes.find((n) => isGroceryParentKey(n.viKey))
+      selectedCustomCardParent.value = groceryNode ? groceryNode.viKey : nodes[0].viKey
+    }
 
     const logoRows = Array.isArray(logoRes?.data) ? logoRes.data : []
     const mainLogo = logoRows.find((r) => r?.URL) || logoRows[0]
@@ -299,8 +733,8 @@ async function saveThemeConfig() {
     if (!res?.success) {
       throw new Error(res?.message || 'Lưu cấu hình thất bại')
     }
-    savedTheme.value = { ...payloadTheme }
-    draft.value = { ...payloadTheme }
+    savedTheme.value = normalizeThemeConfig(payloadTheme)
+    draft.value = normalizeThemeConfig(payloadTheme)
     saveCachedStorefrontTheme(payloadTheme)
     showAlert('Đã lưu & áp dụng giao diện mới sang trang Order của khách!', 'success')
   } catch (err) {
@@ -993,6 +1427,253 @@ onMounted(() => {
               </div>
             </div>
           </template>
+        </section>
+
+        <!-- SECTION 6: CUSTOM CARD "THÊM MÓN NGOÀI MENU" (MULTI-CATEGORY) -->
+        <section class="cfg-card">
+          <div class="cfg-card-head">
+            <div>
+              <h2 class="cfg-card-title">
+                <i class="ri-add-box-fill"></i>
+                <span>6. Card "Thêm món ngoài menu" theo danh mục</span>
+              </h2>
+              <p class="cfg-card-desc">
+                Bật/tắt chi tiết tới từng danh mục con và tùy chỉnh nội dung 5 ngôn ngữ riêng cho từng danh mục lớn. Khi khách xem tab <strong>Tất cả</strong>, mỗi danh mục lớn đang bật chỉ hiển thị tối đa 1 thẻ cuối nhóm để giữ gọn gàng.
+              </p>
+            </div>
+            <span class="coc-count-pill">
+              Đang bật {{ enabledCustomCardParentCount }}/{{ customCardParentNodes.length }} danh mục
+            </span>
+          </div>
+
+          <!-- 6A: Detailed Category & Subcategory Toggles -->
+          <div class="coc-parent-list">
+            <div
+              v-for="pNode in customCardParentNodes"
+              :key="'coc-parent-' + pNode.viKey"
+              class="coc-parent-item"
+              :class="{
+                'is-enabled': isParentCustomCardEnabled(pNode),
+                'is-selected': activeCustomCardParentNode?.viKey === pNode.viKey,
+              }"
+            >
+              <div class="coc-parent-row">
+                <button
+                  type="button"
+                  class="coc-switch"
+                  role="switch"
+                  :aria-checked="isParentCustomCardEnabled(pNode)"
+                  :class="{ on: isParentCustomCardEnabled(pNode) }"
+                  @click="toggleParentCustomCard(pNode)"
+                >
+                  <span class="coc-switch-thumb"></span>
+                </button>
+
+                <div
+                  class="coc-parent-info"
+                  @click="selectedCustomCardParent = pNode.viKey"
+                >
+                  <div class="coc-parent-name">
+                    <i :class="getParentCardIcon(pNode.viKey)"></i>
+                    <span>{{ pNode.label }}</span>
+                    <span v-if="pNode.count > 0" class="coc-parent-count">{{ pNode.count }} món</span>
+                  </div>
+                  <div
+                    class="coc-parent-status"
+                    :class="{ on: isParentCustomCardEnabled(pNode) }"
+                  >
+                    {{ getParentCustomCardSummary(pNode) }}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  class="coc-edit-btn"
+                  :class="{ active: activeCustomCardParentNode?.viKey === pNode.viKey }"
+                  @click="selectedCustomCardParent = pNode.viKey"
+                >
+                  <i class="ri-edit-2-line"></i>
+                  <span>Sửa nội dung</span>
+                  <span v-if="hasParentCustomCopy(pNode.viKey)" class="coc-custom-dot"></span>
+                </button>
+              </div>
+
+              <!-- Subcategory chips -->
+              <div v-if="pNode.subCategories.length" class="coc-sub-chips">
+                <button
+                  type="button"
+                  class="coc-sub-chip is-all"
+                  :class="{
+                    active:
+                      isParentCustomCardEnabled(pNode) &&
+                      getRuleForParent(pNode.viKey).subMode === 'all',
+                  }"
+                  @click="setParentAllSubs(pNode)"
+                >
+                  <i
+                    :class="
+                      isParentCustomCardEnabled(pNode) &&
+                      getRuleForParent(pNode.viKey).subMode === 'all'
+                        ? 'ri-checkbox-circle-fill'
+                        : 'ri-checkbox-blank-circle-line'
+                    "
+                  ></i>
+                  <span>Tất cả</span>
+                </button>
+
+                <button
+                  v-for="sub in pNode.subCategories"
+                  :key="'coc-sub-' + pNode.viKey + '-' + sub.viKey"
+                  type="button"
+                  class="coc-sub-chip"
+                  :class="{ active: isSubChecked(pNode, sub.viKey) }"
+                  @click="toggleSubCustomCard(pNode, sub.viKey)"
+                >
+                  <i
+                    :class="
+                      isSubChecked(pNode, sub.viKey)
+                        ? 'ri-checkbox-fill'
+                        : 'ri-checkbox-blank-line'
+                    "
+                  ></i>
+                  <span>{{ sub.label }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 6B: Per-Category 5-Language Copy Editor -->
+          <div class="coc-copy-box">
+            <div class="coc-copy-head">
+              <div>
+                <div class="coc-copy-title">
+                  <i :class="getParentCardIcon(activeCustomCardParentNode?.viKey)"></i>
+                  <span>Nội dung card cho: <strong>{{ activeCustomCardParentNode?.label }}</strong></span>
+                  <span
+                    class="coc-state-tag"
+                    :class="{ on: isParentCustomCardEnabled(activeCustomCardParentNode) }"
+                  >
+                    {{ isParentCustomCardEnabled(activeCustomCardParentNode) ? 'Đang bật' : 'Đang tắt' }}
+                  </span>
+                </div>
+                <div class="coc-copy-sub">
+                  Để trống bất kỳ ô nào sẽ tự dùng câu chữ mặc định thông minh theo danh mục &amp; ngôn ngữ.
+                </div>
+              </div>
+              <button
+                v-if="
+                  activeGroceryDraft.title ||
+                  activeGroceryDraft.subtitle ||
+                  activeGroceryDraft.buttonText ||
+                  activeGroceryDraft.modalSubtitle
+                "
+                type="button"
+                class="btn-reset-mini"
+                @click="resetActiveGroceryLangCopy"
+              >
+                <i class="ri-refresh-line"></i>
+                <span>Về mặc định</span>
+              </button>
+            </div>
+
+            <div class="gc-lang-tabs" role="tablist">
+              <button
+                v-for="lt in GROCERY_LANG_TABS"
+                :key="'gc-lang-' + lt.code"
+                type="button"
+                class="gc-lang-tab"
+                :class="{
+                  active: groceryLangTab === lt.code,
+                  'has-custom': hasRuleCustomCopyForLang(activeCustomCardRule, lt.code),
+                }"
+                @click="groceryLangTab = lt.code"
+              >
+                <span>{{ lt.label }}</span>
+                <span
+                  v-if="hasRuleCustomCopyForLang(activeCustomCardRule, lt.code)"
+                  class="gc-lang-dot"
+                ></span>
+              </button>
+            </div>
+
+            <div class="gc-editor-grid">
+              <div class="gc-fields">
+                <div class="gc-field">
+                  <label class="gc-label">Tiêu đề card</label>
+                  <input
+                    type="text"
+                    maxlength="80"
+                    class="intro-text-input"
+                    :value="activeGroceryDraft.title"
+                    :placeholder="activeGroceryDefault.title"
+                    @input="updateGroceryCardField('title', $event.target.value)"
+                  />
+                </div>
+
+                <div class="gc-field">
+                  <label class="gc-label">Nội dung mô tả ngắn trong card</label>
+                  <textarea
+                    rows="2"
+                    maxlength="140"
+                    class="intro-text-input gc-textarea"
+                    :value="activeGroceryDraft.subtitle"
+                    :placeholder="activeGroceryDefault.subtitle"
+                    @input="updateGroceryCardField('subtitle', $event.target.value)"
+                  ></textarea>
+                </div>
+
+                <div class="gc-field">
+                  <label class="gc-label">Chữ trên nút bấm</label>
+                  <input
+                    type="text"
+                    maxlength="60"
+                    class="intro-text-input"
+                    :value="activeGroceryDraft.buttonText"
+                    :placeholder="activeGroceryDefault.buttonText"
+                    @input="updateGroceryCardField('buttonText', $event.target.value)"
+                  />
+                </div>
+
+                <div class="gc-field">
+                  <label class="gc-label">Phụ đề trong popup đặt món</label>
+                  <textarea
+                    rows="2"
+                    maxlength="180"
+                    class="intro-text-input gc-textarea"
+                    :value="activeGroceryDraft.modalSubtitle"
+                    :placeholder="activeGroceryDefault.modalSubtitle"
+                    @input="updateGroceryCardField('modalSubtitle', $event.target.value)"
+                  ></textarea>
+                </div>
+              </div>
+
+              <div class="gc-preview-wrap">
+                <div class="gc-preview-caption">
+                  Xem trước · {{ activeCustomCardParentNode?.label }}
+                </div>
+                <div class="gc-live-card" :style="previewVars">
+                  <div class="gc-live-visual">
+                    <div class="gc-live-icon">
+                      <i :class="getParentCardIcon(activeCustomCardParentNode?.viKey)"></i>
+                      <span class="gc-live-plus"><i class="ri-add-line"></i></span>
+                    </div>
+                  </div>
+                  <div class="gc-live-body">
+                    <div class="gc-live-title">{{ activeGroceryPreview.title }}</div>
+                    <div class="gc-live-sub">{{ activeGroceryPreview.subtitle }}</div>
+                    <div class="gc-live-cta">
+                      <i class="ri-add-circle-line"></i>
+                      <span>{{ activeGroceryPreview.buttonText }}</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="coc-modal-sub-preview">
+                  <span class="coc-modal-sub-label">Popup:</span>
+                  <span>{{ activeGroceryPreview.modalSubtitle }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
         </section>
 
         <CookingSplashIntro
@@ -2910,5 +3591,483 @@ onMounted(() => {
   justify-content: center;
   font-size: 11px;
   flex-shrink: 0;
+}
+
+/* SECTION 6: CUSTOM GROCERY OFF-MENU CARD EDITOR */
+.btn-reset-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.btn-reset-mini:hover {
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.gc-lang-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.gc-lang-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(148, 163, 184, 0.08);
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.gc-lang-tab.active {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.gc-lang-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.gc-lang-tab.active .gc-lang-dot {
+  background: #fde047;
+}
+
+.gc-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 16px;
+  align-items: start;
+}
+
+.gc-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.gc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gc-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.gc-textarea {
+  height: auto;
+  min-height: 64px;
+  padding: 9px 12px;
+  line-height: 1.45;
+  resize: vertical;
+  font-family: inherit;
+}
+
+.gc-preview-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.gc-preview-caption {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-align: center;
+}
+
+.gc-live-card {
+  width: 100%;
+  border-radius: var(--sa-radius-card, 14px);
+  background: var(--sa-top-header-bg);
+  color: var(--sa-on-primary, #ffffff);
+  border: 1px solid rgba(var(--sa-secondary-rgb), 0.38);
+  box-shadow: 0 10px 24px rgba(var(--sa-primary-deep-rgb), 0.24);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+}
+
+.gc-live-visual {
+  padding: 20px 12px 10px;
+  background: radial-gradient(circle at 50% 55%, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 72%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gc-live-icon {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(255, 255, 255, 0.34);
+  color: var(--sa-on-primary, #ffffff);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 23px;
+}
+
+.gc-live-plus {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sa-secondary, #facc15);
+  color: var(--sa-on-secondary, #0f172a);
+  border: 2px solid var(--sa-primary-dark, #065f46);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.gc-live-body {
+  padding: 6px 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gc-live-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--sa-on-primary, #ffffff);
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.gc-live-sub {
+  font-size: 11px;
+  color: var(--sa-on-primary-muted, rgba(255, 255, 255, 0.86));
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.gc-live-cta {
+  margin-top: 4px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: var(--sa-radius-btn, 10px);
+  background: var(--sa-secondary, #facc15);
+  color: var(--sa-on-secondary, #0f172a);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.16);
+}
+
+.coc-count-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(5, 150, 105, 0.1);
+  border: 1px solid rgba(5, 150, 105, 0.24);
+  color: #047857;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.coc-parent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.coc-parent-item {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 12px;
+  padding: 11px 13px;
+  background: rgba(248, 250, 252, 0.72);
+  transition: all 0.16s ease;
+}
+
+.coc-parent-item.is-enabled {
+  background: rgba(5, 150, 105, 0.04);
+  border-color: rgba(5, 150, 105, 0.28);
+}
+
+.coc-parent-item.is-selected {
+  border-color: #059669;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.14);
+}
+
+.coc-parent-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.coc-switch {
+  flex-shrink: 0;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  border: none;
+  background: #cbd5e1;
+  padding: 2px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: background 0.18s ease;
+}
+
+.coc-switch.on {
+  background: #059669;
+}
+
+.coc-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24);
+  transition: transform 0.18s ease;
+}
+
+.coc-switch.on .coc-switch-thumb {
+  transform: translateX(18px);
+}
+
+.coc-parent-info {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.coc-parent-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.coc-parent-name i {
+  color: #059669;
+  font-size: 15px;
+}
+
+.coc-parent-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  background: rgba(148, 163, 184, 0.16);
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.coc-parent-status {
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.coc-parent-status.on {
+  color: #047857;
+}
+
+.coc-edit-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: #ffffff;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.coc-edit-btn:hover {
+  border-color: #059669;
+  color: #047857;
+}
+
+.coc-edit-btn.active {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.coc-custom-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+}
+
+.coc-edit-btn.active .coc-custom-dot {
+  background: #fde047;
+}
+
+.coc-sub-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.28);
+}
+
+.coc-sub-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: #ffffff;
+  color: #475569;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.coc-sub-chip:hover {
+  border-color: #059669;
+  color: #047857;
+}
+
+.coc-sub-chip.active {
+  background: rgba(5, 150, 105, 0.12);
+  border-color: rgba(5, 150, 105, 0.45);
+  color: #047857;
+}
+
+.coc-sub-chip.is-all.active {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.coc-copy-box {
+  padding-top: 15px;
+  border-top: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+.coc-copy-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 11px;
+}
+
+.coc-copy-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+.coc-copy-title i {
+  color: #059669;
+  font-size: 16px;
+}
+
+.coc-copy-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.coc-state-tag {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+  color: #64748b;
+}
+
+.coc-state-tag.on {
+  background: rgba(5, 150, 105, 0.14);
+  color: #047857;
+}
+
+.coc-modal-sub-preview {
+  width: 100%;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(148, 163, 184, 0.1);
+  border: 1px dashed rgba(148, 163, 184, 0.34);
+  font-size: 11px;
+  line-height: 1.4;
+  color: #475569;
+  text-align: left;
+}
+
+.coc-modal-sub-label {
+  font-weight: 800;
+  color: #0f172a;
+  margin-right: 4px;
+}
+
+@media (max-width: 720px) {
+  .coc-parent-row {
+    flex-wrap: wrap;
+  }
+
+  .coc-edit-btn {
+    margin-left: auto;
+  }
+
+  .gc-editor-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .gc-live-card {
+    max-width: 240px;
+  }
 }
 </style>

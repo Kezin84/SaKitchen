@@ -220,6 +220,135 @@ export const STOREFRONT_THEME_PRESETS = [
   },
 ]
 
+export const GROCERY_CARD_LANGS = ['vi', 'en', 'zh-CN', 'fil', 'ko']
+export const DEFAULT_CUSTOM_ORDER_PARENT_KEY = 'ĐI CHỢ HỘ'
+
+export function normalizeGroceryCardCopy(raw) {
+  const out = {}
+  const src = raw && typeof raw === 'object' ? raw : {}
+  for (const code of GROCERY_CARD_LANGS) {
+    const entry = src[code] && typeof src[code] === 'object' ? src[code] : {}
+    out[code] = {
+      title: String(entry.title ?? '').trim().slice(0, 80),
+      subtitle: String(entry.subtitle ?? '').trim().slice(0, 140),
+      buttonText: String(entry.buttonText ?? '').trim().slice(0, 60),
+      modalSubtitle: String(entry.modalSubtitle ?? '').trim().slice(0, 180),
+    }
+  }
+  return out
+}
+
+export function normalizeCustomOrderCardRule(raw) {
+  const parentViKey = String(raw?.parentViKey || '').trim()
+  const enabled = Boolean(raw?.enabled)
+  const subMode = raw?.subMode === 'selected' ? 'selected' : 'all'
+  const rawSubs = Array.isArray(raw?.enabledSubs)
+    ? raw.enabledSubs
+    : raw?.enabledSubs && typeof raw.enabledSubs === 'object'
+      ? Object.values(raw.enabledSubs)
+      : []
+  const enabledSubs = [
+    ...new Set(rawSubs.map((s) => String(s || '').trim()).filter(Boolean)),
+  ]
+  return {
+    parentViKey,
+    enabled,
+    subMode,
+    enabledSubs,
+    copy: normalizeGroceryCardCopy(raw?.copy),
+  }
+}
+
+export function normalizeCustomOrderCards(raw, legacyGroceryCardCopy = null) {
+  const isConfigured = Boolean(raw && typeof raw === 'object' && raw.configured)
+  if (!isConfigured) {
+    return {
+      configured: false,
+      rules: [
+        {
+          parentViKey: DEFAULT_CUSTOM_ORDER_PARENT_KEY,
+          enabled: true,
+          subMode: 'all',
+          enabledSubs: [],
+          copy: normalizeGroceryCardCopy(legacyGroceryCardCopy),
+        },
+      ],
+    }
+  }
+
+  const rawRules = Array.isArray(raw.rules)
+    ? raw.rules
+    : raw.rules && typeof raw.rules === 'object'
+      ? Object.values(raw.rules)
+      : []
+  const seen = new Set()
+  const rules = []
+  for (const item of rawRules) {
+    if (!item || typeof item !== 'object') continue
+    const norm = normalizeCustomOrderCardRule(item)
+    if (!norm.parentViKey) continue
+    const dedupeKey = norm.parentViKey.toLowerCase()
+    if (seen.has(dedupeKey)) continue
+    seen.add(dedupeKey)
+    rules.push(norm)
+  }
+
+  return {
+    configured: true,
+    rules,
+  }
+}
+
+export function getCustomOrderCardRule(themeConfig, parentViKey = '') {
+  const target = String(parentViKey || '').trim().toLowerCase()
+  if (!target) return null
+  const cfg = normalizeCustomOrderCards(
+    themeConfig?.customOrderCards,
+    themeConfig?.groceryCardCopy,
+  )
+  return (
+    cfg.rules.find((r) => String(r.parentViKey || '').trim().toLowerCase() === target) || null
+  )
+}
+
+export function isCustomOrderCardEnabledFor(themeConfig, parentViKey = '', subViKey = '') {
+  const rule = getCustomOrderCardRule(themeConfig, parentViKey)
+  if (!rule || !rule.enabled) return false
+  const cleanSub = String(subViKey || '').trim()
+  if (!cleanSub) {
+    return rule.subMode === 'all' || rule.enabledSubs.length > 0
+  }
+  if (rule.subMode === 'all') return true
+  const targetSub = cleanSub.toLowerCase()
+  return rule.enabledSubs.some((s) => String(s || '').trim().toLowerCase() === targetSub)
+}
+
+export function resolveCustomOrderCardCopy(
+  themeConfig,
+  parentViKey = '',
+  lang = 'vi',
+  fallbacks = {},
+) {
+  const activeLang = GROCERY_CARD_LANGS.includes(lang) ? lang : 'vi'
+  const rule = getCustomOrderCardRule(themeConfig, parentViKey)
+  const entry = rule?.copy?.[activeLang] || {}
+  return {
+    title: entry.title || String(fallbacks.title || '').trim(),
+    subtitle: entry.subtitle || String(fallbacks.subtitle || '').trim(),
+    buttonText: entry.buttonText || String(fallbacks.buttonText || '').trim(),
+    modalSubtitle: entry.modalSubtitle || String(fallbacks.modalSubtitle || '').trim(),
+  }
+}
+
+export function resolveGroceryCardCopy(themeConfig, lang = 'vi', fallbacks = {}) {
+  return resolveCustomOrderCardCopy(
+    themeConfig,
+    DEFAULT_CUSTOM_ORDER_PARENT_KEY,
+    lang,
+    fallbacks,
+  )
+}
+
 export const DEFAULT_STOREFRONT_THEME = {
   mode: 'preset',
   presetId: 'sa-emerald',
@@ -237,6 +366,8 @@ export const DEFAULT_STOREFRONT_THEME = {
   introTransition: 'doors',
   introCustomTitle: '',
   introCustomSubtitle: '',
+  groceryCardCopy: normalizeGroceryCardCopy(null),
+  customOrderCards: normalizeCustomOrderCards(null),
   updatedAt: 0,
 }
 
@@ -263,7 +394,11 @@ export function sanitizeHexColor(val, fallback = '#059669') {
 
 export function normalizeThemeConfig(raw) {
   if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_STOREFRONT_THEME }
+    return {
+      ...DEFAULT_STOREFRONT_THEME,
+      groceryCardCopy: normalizeGroceryCardCopy(null),
+      customOrderCards: normalizeCustomOrderCards(null),
+    }
   }
   const mode = raw.mode === 'custom' ? 'custom' : 'preset'
   const matchedPreset = STOREFRONT_THEME_PRESETS.find((p) => p.id === raw.presetId)
@@ -309,6 +444,8 @@ export function normalizeThemeConfig(raw) {
     : DEFAULT_STOREFRONT_THEME.introTransition
   const introCustomTitle = String(raw.introCustomTitle ?? '').trim().slice(0, 60)
   const introCustomSubtitle = String(raw.introCustomSubtitle ?? '').trim().slice(0, 90)
+  const groceryCardCopy = normalizeGroceryCardCopy(raw.groceryCardCopy)
+  const customOrderCards = normalizeCustomOrderCards(raw.customOrderCards, groceryCardCopy)
   const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0
 
   return {
@@ -328,6 +465,8 @@ export function normalizeThemeConfig(raw) {
     introTransition,
     introCustomTitle,
     introCustomSubtitle,
+    groceryCardCopy,
+    customOrderCards,
     updatedAt,
   }
 }

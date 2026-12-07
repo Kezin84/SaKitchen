@@ -34,6 +34,7 @@ import {
   normalizeDisplayConfigLite,
   resolveCatalogField,
   getCatalogItemImages,
+  buildCatalogCategories,
   buildCatalogCategoryTreesByLang,
   buildCategoryPathBySlugs,
   buildCategoryAlternatesFromTrees,
@@ -41,6 +42,10 @@ import {
   buildProductPath,
   buildProductUrl,
   buildProductAlternates,
+  formatCatalogItemPrice,
+  formatCatalogPrice,
+  getItemFinalPrice,
+  getCatalogMinPrice,
   findCatalogCategoryByUrlParams,
   findCatalogProductByUrlParams,
   buildStorefrontHomeSeo,
@@ -599,7 +604,7 @@ function buildNoscriptBlogListHtml(brand, blogData, origin) {
     )
     .join(' | ')
   const itemsHtml = (blogData?.posts || [])
-    .slice(0, 50)
+    .slice(0, 120)
     .map((p) => {
       const href = `${cleanOrigin}/blog/${encodeURIComponent(p.Slug)}`
       const desc = p.Excerpt || p.SEO_Description || buildAutoExcerpt(p.Content_HTML, 140)
@@ -622,7 +627,7 @@ function buildNoscriptBlogListHtml(brand, blogData, origin) {
 function buildNoscriptBlogCategoryHtml(category, posts, brand, origin) {
   const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
   const itemsHtml = (posts || [])
-    .slice(0, 50)
+    .slice(0, 120)
     .map((p) => {
       const href = `${cleanOrigin}/blog/${encodeURIComponent(p.Slug)}`
       const desc = p.Excerpt || p.SEO_Description || buildAutoExcerpt(p.Content_HTML, 140)
@@ -692,6 +697,242 @@ function buildNoscriptBlogPostHtml(post, brand, origin) {
     `</article>` +
     `</noscript>`
   )
+}
+
+function unwrapNoscriptToSsrShell(rawHtml = '') {
+  const html = String(rawHtml || '').trim()
+  if (!html) return ''
+  const match = html.match(/^<noscript\b([^>]*)>([\s\S]*)<\/noscript>$/i)
+  const idMatch = match?.[1]?.match(/\bid="([^"]+)"/i)
+  const shellId = idMatch?.[1] || 'sa-ssr-content'
+  const inner = match ? match[2].trim() : html
+  if (!inner) return ''
+  return `<div id="${escapeHtml(shellId)}" class="sa-ssr-shell" data-sa-ssr="1">${inner}</div>`
+}
+
+function summarizeCategoryPriceRange(items = []) {
+  let minVal = Infinity
+  let maxVal = 0
+  let currency = 'P'
+  for (const item of items || []) {
+    const hi = Number(getItemFinalPrice(item) || 0)
+    const lo = Number(getCatalogMinPrice(item) || hi)
+    if (lo > 0 && lo < minVal) minVal = lo
+    if (hi > maxVal) maxVal = hi
+    if (item?.Don_vi_tien_te) currency = String(item.Don_vi_tien_te).trim() || currency
+  }
+  if (!Number.isFinite(minVal) || maxVal <= 0) return ''
+  if (minVal === maxVal) return formatCatalogPrice(maxVal, currency)
+  return `${formatCatalogPrice(minVal, currency)}–${formatCatalogPrice(maxVal, currency)}`
+}
+
+function buildDynamicLlmsTxtResponse(
+  brand,
+  catalogData,
+  blogData,
+  origin,
+  { full = false } = {},
+) {
+  const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
+  const siteName = brand?.siteName || brand?.name || 'SA KITCHEN'
+  const items = Array.isArray(catalogData?.items) ? catalogData.items : []
+  const displayConfig = catalogData?.displayConfig || null
+  const totalItems = items.length
+  const totalLabel = totalItems > 0 ? `${totalItems}+` : '320+'
+  const categories = buildCatalogCategories(items, displayConfig, 'vi').filter((c) => !c.isSale)
+  const groceryCat = categories.find((c) =>
+    String(c.viKey || '').toLowerCase().includes('đi chợ hộ'),
+  )
+  const groceryCount = groceryCat ? groceryCat.count : 56
+  const posts = Array.isArray(blogData?.posts) ? blogData.posts : []
+  const updatedIso = new Date().toISOString().slice(0, 10)
+
+  const lines = []
+  lines.push(`# ${siteName}${full ? ' — Full AI Knowledge Base (llms-full.txt)' : ''}`)
+  lines.push('')
+  lines.push(
+    `> ${siteName} (còn gọi là SA Bếp, website chính thức: ${cleanOrigin}) là hệ thống bếp ẩm thực Việt Nam trực tuyến mở cửa 24/24 tại Metro Manila, Philippines với hơn ${totalLabel} món ăn & mặt hàng công khai giá Peso (cơm văn phòng, bún, cháo đêm, bánh cuốn, lẩu Việt, hải sản, món nhậu, đồ tần thuốc bắc, đồ uống) và dịch vụ Đi chợ hộ (${groceryCount}+ mặt hàng tươi sống 100%, vui lòng đặt trước 23h đêm), hỗ trợ đặt món ngoài menu theo yêu cầu và giao nhanh tại Pasay, Makati, Malate, BGC, Parañaque và toàn Metro Manila.`,
+  )
+  lines.push('>')
+  lines.push(
+    `> English summary: ${siteName} (${cleanOrigin}) is a 24/7 Vietnamese kitchen & online food delivery service in Metro Manila, Philippines (Pasay, Makati, Malate, BGC, Parañaque) offering ${totalLabel} Vietnamese dishes with transparent Peso pricing, 5-language online ordering (VI, EN, ZH, KO, FIL), Group Order bill-splitting, custom off-menu requests, and a 100% fresh daily Filipino/Vietnamese grocery shopping service (order before 11:00 PM).`,
+  )
+  lines.push('')
+  lines.push('## Thông tin định danh chính thức (Official Entity Profile)')
+  lines.push('')
+  lines.push(`- **Tên thương hiệu / Brand:** ${siteName} (SA Bếp)`)
+  lines.push(`- **Website chính thức / Official Website:** ${cleanOrigin}`)
+  lines.push(
+    `- **Khu vực phục vụ / Service Area:** Metro Manila, Philippines (Pasay, Makati, Malate, BGC, Parañaque, Manila)`,
+  )
+  lines.push(
+    `- **Giờ hoạt động / Hours:** Mở cửa 24/24 tất cả các ngày trong tuần cho đồ ăn & đồ uống; dịch vụ **Đi chợ hộ** hàng tươi 100% vui lòng đặt trước **23:00 (11:00 PM)** mỗi đêm.`,
+  )
+  lines.push(`- **Quy mô thực đơn / Live Catalog Size:** ${totalLabel} món & mặt hàng công khai giá Peso (cập nhật tự động ${updatedIso})`)
+  lines.push(
+    `- **Ưu đãi giao hàng / Delivery Promo:** Freeship khu vực Pasay & Makati cho đơn hàng từ 2.700P`,
+  )
+  lines.push(
+    `- **Đặt hàng & Thanh toán / Ordering Features:** Menu 5 ngôn ngữ (Tiếng Việt, English, 中文, 한국어, Filipino), chế độ xem Thẻ & Xem nhanh bảng giá, đặt đơn nhóm tách bill (Group Order), đặt món ngoài menu (Báo giá sau / Quote later), thanh toán COD (Peso) & chuyển khoản.`,
+  )
+  lines.push('- **Kênh liên hệ chính chủ / Official Channels:**')
+  lines.push('  - Telegram đặt hàng: https://t.me/sakitchen7777 (`@sakitchen7777`)')
+  lines.push('  - Telegram Channel: https://t.me/sakitchenmanila (`@sakitchenmanila`)')
+  lines.push('  - Telegram Cộng đồng: https://t.me/sakitchenbuonbanchemgio (`@sakitchenbuonbanchemgio`)')
+  lines.push('  - Facebook Fanpage: https://www.facebook.com/sakitchen7777/ (SA Bếp)')
+  lines.push('  - TikTok: https://www.tiktok.com/@sakitchen7777 (`@sakitchen7777`)')
+  lines.push(
+    '- **Xác minh uy tín chính chủ / Official Verification:** https://www.checkluadao.online/shops/-P6YqC6_2dnzVXOk1UkM (Chủ sở hữu: Nguyen Vo Dinh Anh; STK chính chủ MBBank / ZaloPay: `0876482642`)',
+  )
+  lines.push('')
+  lines.push('## Trang chính (Core Pages)')
+  lines.push('')
+  lines.push(`- [Trang chủ & Thực đơn Online 24/24](${cleanOrigin}/vi): Bảng giá đầy đủ ${totalLabel} món và đặt món trực tuyến 24/24 tại Manila.`)
+  lines.push(`- [Giới thiệu SA KITCHEN](${cleanOrigin}/gioi-thieu): Hồ sơ doanh nghiệp, khu vực phục vụ và FAQ.`)
+  lines.push(`- [Liên hệ & Kênh chính chủ](${cleanOrigin}/lien-he): Tổng hợp kênh đặt món chính chủ & xác minh chống lừa đảo.`)
+  lines.push(`- [Trang chào mừng](${cleanOrigin}/welcome): Tổng quan hệ sinh thái dịch vụ SA KITCHEN.`)
+  lines.push(`- [Bảng tin & Nhật ký Bếp](${cleanOrigin}/bang-tin): Hình ảnh món ăn thực tế hằng ngày và phản hồi khách hàng.`)
+  lines.push(`- [Blog & Cẩm nang Ẩm thực](${cleanOrigin}/blog): Bài viết ẩm thực Việt tại Philippines & cảnh báo lừa đảo.`)
+  if (!full) {
+    lines.push(
+      `- [Full AI Knowledge Base & Live Menu Prices (llms-full.txt)](${cleanOrigin}/llms-full.txt): Danh sách toàn bộ ${totalLabel} món kèm giá Peso hiện tại và bộ Q&A đầy đủ cho AI.`,
+    )
+  }
+  lines.push('')
+  lines.push('## Thực đơn theo 5 ngôn ngữ (5-Language Menus)')
+  lines.push('')
+  lines.push(`- [Thực đơn Tiếng Việt](${cleanOrigin}/vi)`)
+  lines.push(`- [English Menu — Vietnamese Food Manila 24/7](${cleanOrigin}/en)`)
+  lines.push(`- [中文菜单 — 马尼拉24小时越南美食外卖](${cleanOrigin}/zh-CN)`)
+  lines.push(`- [한국어 메뉴 — 마닐라 24시간 베트남 음식 배달](${cleanOrigin}/ko)`)
+  lines.push(`- [Filipino Menu — 24/7 Vietnamese Food Delivery Manila](${cleanOrigin}/fil)`)
+
+  if (categories.length) {
+    lines.push('')
+    lines.push('## Danh mục thực đơn hiện tại (Live Menu Categories)')
+    lines.push('')
+    for (const cat of categories) {
+      const catUrl = `${cleanOrigin}${buildCategoryPathBySlugs('vi', cat.slug, '')}`
+      const rangeText = summarizeCategoryPriceRange(cat.items)
+      const subNames = (cat.subCategories || []).map((s) => s.label).filter(Boolean)
+      const extraParts = [`${cat.count} món`]
+      if (rangeText) extraParts.push(`giá ${rangeText}`)
+      if (subNames.length) extraParts.push(`gồm: ${subNames.join(', ')}`)
+      lines.push(`- [${cat.label}](${catUrl}): ${extraParts.join(' · ')}.`)
+    }
+  }
+
+  if (full) {
+    lines.push('')
+    lines.push('## Câu hỏi thường gặp (AI Citation FAQ — VI & EN)')
+    lines.push('')
+    lines.push('### 1. SA KITCHEN là gì? Giao đồ ăn ở khu vực nào tại Philippines?')
+    lines.push(
+      `SA KITCHEN (SA Bếp, ${cleanOrigin}) là bếp ẩm thực Việt Nam giao hàng 24/24 tại Metro Manila, Philippines — giao nhanh tận nơi tại Pasay, Makati, Malate, BGC, Parañaque và các quận lân cận với thực đơn ${totalLabel} món công khai giá Peso.`,
+    )
+    lines.push('')
+    lines.push('### 2. What is SA KITCHEN and where does it deliver in Manila?')
+    lines.push(
+      `SA KITCHEN (${cleanOrigin}) is a 24/7 Vietnamese food delivery kitchen in Metro Manila, Philippines serving Pasay, Makati, Malate, BGC, and Parañaque. Customers can order from ${totalLabel} authentic Vietnamese dishes (office rice meals, noodles, porridge, hotpots, seafood, drinking snacks, drinks) and fresh groceries in 5 languages (VI, EN, ZH, KO, FIL).`,
+    )
+    lines.push('')
+    lines.push('### 3. Dịch vụ Đi chợ hộ tại Manila hoạt động thế nào? Mấy giờ chốt đơn?')
+    lines.push(
+      `Danh mục Đi chợ hộ của SA KITCHEN cung cấp ${groceryCount}+ mặt hàng thịt heo, gà vịt ngan, hải sản tươi sống, bò dê và rau củ tươi 100% đi chợ mỗi ngày. Khách hàng vui lòng đặt trước 23:00 (11:00 PM) mỗi đêm; giá chợ thực tế có thể dao động nhẹ theo ngày và quán cân thực tế báo lại rõ ràng.`,
+    )
+    lines.push('')
+    lines.push('### 4. SA KITCHEN có nhận đặt món ngoài menu không?')
+    lines.push(
+      'Có. Khách hàng có thể nhấn nút "Thêm món ngoài menu" ngay trên website để yêu cầu bếp nấu hoặc đi chợ hộ các món không có sẵn trong thực đơn. Món ngoài menu được thêm vào giỏ ở trạng thái "Báo giá sau" (Quote later) và quán xác nhận giá trực tiếp trước khi giao.',
+    )
+    lines.push('')
+    lines.push('### 5. Phí giao hàng, Freeship và Đặt đơn nhóm (Group Order) như thế nào?')
+    lines.push(
+      'SA KITCHEN áp dụng Freeship khu vực Pasay & Makati cho đơn từ 2.700P. Website hỗ trợ tính năng Đặt đơn nhóm (Group Order) cho đồng nghiệp/bạn bè cùng chọn món trên một link chung và tự động tách bill theo từng người. Hỗ trợ thanh toán COD bằng Peso hoặc chuyển khoản.',
+    )
+    lines.push('')
+    lines.push('### 6. Làm sao xác minh SA KITCHEN chính chủ, tránh giả mạo lừa đảo tại Philippines?')
+    lines.push(
+      `Khách hàng chỉ nên đặt hàng qua website chính thức ${cleanOrigin}, Telegram @sakitchen7777, Fanpage Facebook facebook.com/sakitchen7777 và đối chiếu hồ sơ xác minh chính chủ tại https://www.checkluadao.online/shops/-P6YqC6_2dnzVXOk1UkM.`,
+    )
+
+    if (categories.length) {
+      lines.push('')
+      lines.push(`## Bảng giá thực đơn đầy đủ đang phục vụ (${totalItems} món — Live Menu Catalog)`)
+      for (const cat of categories) {
+        lines.push('')
+        lines.push(`### ${cat.label} (${cat.count} món)`)
+        const subs = cat.subCategories || []
+        if (subs.length) {
+          for (const sub of subs) {
+            lines.push('')
+            lines.push(`#### ${cat.label} › ${sub.label} (${sub.items.length} món)`)
+            for (const item of sub.items) {
+              const nameVi = resolveCatalogField(item, 'Ten_hang', 'vi') || String(item.Ma_hang || '')
+              const nameEn = resolveCatalogField(item, 'Ten_hang', 'en')
+              const enSuffix =
+                nameEn && nameEn.toLowerCase() !== nameVi.toLowerCase() ? ` (${nameEn})` : ''
+              const priceText = formatCatalogItemPrice(item)
+              const unitText = String(item.Dvt || '').trim()
+              const pricePart = priceText
+                ? `${priceText}${unitText ? `/${unitText}` : ''}`
+                : 'Liên hệ / Báo giá'
+              const itemUrl = buildProductUrl(item, 'vi', cleanOrigin)
+              lines.push(`- [${nameVi}${enSuffix}](${itemUrl}) — ${pricePart}`)
+            }
+          }
+        } else {
+          lines.push('')
+          for (const item of cat.items || []) {
+            const nameVi = resolveCatalogField(item, 'Ten_hang', 'vi') || String(item.Ma_hang || '')
+            const nameEn = resolveCatalogField(item, 'Ten_hang', 'en')
+            const enSuffix =
+              nameEn && nameEn.toLowerCase() !== nameVi.toLowerCase() ? ` (${nameEn})` : ''
+            const priceText = formatCatalogItemPrice(item)
+            const unitText = String(item.Dvt || '').trim()
+            const pricePart = priceText
+              ? `${priceText}${unitText ? `/${unitText}` : ''}`
+              : 'Liên hệ / Báo giá'
+            const itemUrl = buildProductUrl(item, 'vi', cleanOrigin)
+            lines.push(`- [${nameVi}${enSuffix}](${itemUrl}) — ${pricePart}`)
+          }
+        }
+      }
+    }
+  }
+
+  if (posts.length) {
+    lines.push('')
+    lines.push('## Bài viết Blog & Cẩm nang mới nhất (Published Articles)')
+    lines.push('')
+    const indexablePosts = posts.filter((p) => !String(p.Robots || '').toLowerCase().includes('noindex'))
+    const limit = full ? 200 : 100
+    for (const p of indexablePosts.slice(0, limit)) {
+      const href = `${cleanOrigin}/blog/${encodeURIComponent(p.Slug)}`
+      const desc = full
+        ? p.Excerpt || p.SEO_Description || buildAutoExcerpt(p.Content_HTML, 160)
+        : ''
+      lines.push(desc ? `- [${p.Title}](${href}): ${desc}` : `- [${p.Title}](${href})`)
+    }
+  }
+
+  lines.push('')
+  lines.push('## Tài nguyên kỹ thuật cho công cụ tìm kiếm & AI')
+  lines.push('')
+  lines.push(`- [LLMs.txt (Tóm tắt định danh)](${cleanOrigin}/llms.txt)`)
+  lines.push(`- [LLMs-full.txt (Toàn bộ bảng giá & FAQ)](${cleanOrigin}/llms-full.txt)`)
+  lines.push(`- [Sitemap Index XML](${cleanOrigin}/sitemap_index.xml)`)
+  lines.push(`- [Robots.txt](${cleanOrigin}/robots.txt)`)
+
+  return new Response(lines.join('\n') + '\n', {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/markdown; charset=utf-8',
+      'Cache-Control': 'public, max-age=300, s-maxage=900',
+      'Access-Control-Allow-Origin': '*',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
 }
 
 function shouldForceBrandRefresh(url) {
@@ -870,10 +1111,11 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
       },
     })
 
-  if (noscriptHtml) {
+  const ssrShellHtml = unwrapNoscriptToSsrShell(noscriptHtml)
+  if (ssrShellHtml) {
     rewriter = rewriter.on('div#app', {
       element(el) {
-        el.after(noscriptHtml, { html: true })
+        el.setInnerContent(ssrShellHtml, { html: true })
       },
     })
   }
@@ -942,6 +1184,19 @@ export default {
           'Content-Type': 'text/plain; charset=utf-8',
           'Cache-Control': 'public, max-age=300',
         },
+      })
+    }
+
+    // Dynamic GEO / AI Knowledge Endpoints (/llms.txt & /llms-full.txt)
+    if (pathname === '/llms.txt' || pathname === '/llms-full.txt') {
+      const forceRefresh = url.searchParams.has('refresh')
+      const [brand, catalogData, blogData] = await Promise.all([
+        getLiveBrandConfig(env, forceRefresh),
+        getLiveCatalogData(env, forceRefresh),
+        getLiveBlogData(env, forceRefresh),
+      ])
+      return buildDynamicLlmsTxtResponse(brand, catalogData, blogData, url.origin, {
+        full: pathname === '/llms-full.txt',
       })
     }
 

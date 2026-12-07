@@ -99,6 +99,7 @@
   <meta name="author" content="SA KITCHEN" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <link rel="canonical" href="https://sakitchen.shop/vi" />
+  <link rel="alternate" type="text/plain" href="https://sakitchen.shop/llms.txt" title="LLMs.txt" />
 
   <meta property="og:title" content="SA KITCHEN - Ẩm Thực Việt Tại Philippines" />
   <meta property="og:description" content="Khám phá ngay thực đơn đa dạng từ cơm văn phòng, món nhậu bình dân đến dịch vụ đi chợ hộ. Đặt món Online 24/24 tại Manila!" />
@@ -227,6 +228,31 @@
       }
     }
 
+    /* Clean semantic SSR shell for AI crawlers & no-JS fallback (replaced automatically on Vue mount) */
+    .sa-ssr-shell {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 24px 16px;
+      color: #0f172a;
+      background: #ffffff;
+      line-height: 1.6;
+    }
+
+    .sa-ssr-shell h1 {
+      font-size: 1.5rem;
+      margin: 0 0 12px;
+      color: #065f46;
+    }
+
+    .sa-ssr-shell h2 {
+      font-size: 1.15rem;
+      margin: 20px 0 8px;
+    }
+
+    .sa-ssr-shell a {
+      color: #059669;
+    }
+
     /* Prevent mobile zoom (pinch, double-tap & iOS Safari auto-zoom on input focus) */
     @media (max-width: 768px), (hover: none) and (pointer: coarse) {
       html,
@@ -297,20 +323,27 @@
 
   <script type="module" src="/src/main.ts"></script>
 
-  <!-- HIDE LOADER ON MOUNT -->
+  <!-- HIDE LOADER ON VUE MOUNT (WITH SAFE FALLBACK) -->
   <script>
-    window.addEventListener('DOMContentLoaded', function () {
-      setTimeout(function () {
+    (function () {
+      var hidden = false;
+      function hideAppLoader() {
+        if (hidden) return;
+        hidden = true;
         var loader = document.getElementById('app-loader');
-        if (loader) {
-          loader.style.opacity = '0';
-          loader.style.transition = 'opacity 0.25s ease';
-          setTimeout(function () {
-            loader.remove();
-          }, 260);
-        }
-      }, 80);
-    });
+        if (!loader) return;
+        loader.style.pointerEvents = 'none';
+        loader.style.opacity = '0';
+        loader.style.transition = 'opacity 0.18s ease';
+        setTimeout(function () {
+          if (loader && loader.parentNode) loader.remove();
+        }, 190);
+      }
+      window.__hideAppLoader = hideAppLoader;
+      window.addEventListener('DOMContentLoaded', function () {
+        setTimeout(hideAppLoader, 2400);
+      }, { once: true });
+    })();
   </script>
   <!-- BLOCK PINCH & GESTURE ZOOM INSIDE TELEGRAM MINI APP WEBVIEW ONLY (keeps standard mobile browser accessibility/SEO compliant) -->
   <script>

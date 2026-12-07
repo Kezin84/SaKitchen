@@ -4339,6 +4339,11 @@ function buildLogoRowPayload(d = {}, existing = null) {
     SEO_Keywords: d.SEO_Keywords !== undefined ? s(d.SEO_Keywords) : s(existing?.SEO_Keywords),
     Shop_Address: d.Shop_Address !== undefined ? s(d.Shop_Address) : s(existing?.Shop_Address),
     Map_URL: d.Map_URL !== undefined ? s(d.Map_URL) : s(existing?.Map_URL),
+    Shop_Phone: d.Shop_Phone !== undefined ? s(d.Shop_Phone) : s(existing?.Shop_Phone),
+    Shop_Email: d.Shop_Email !== undefined ? s(d.Shop_Email) : s(existing?.Shop_Email),
+    Shop_Geo_Lat: d.Shop_Geo_Lat !== undefined ? s(d.Shop_Geo_Lat) : s(existing?.Shop_Geo_Lat),
+    Shop_Geo_Lng: d.Shop_Geo_Lng !== undefined ? s(d.Shop_Geo_Lng) : s(existing?.Shop_Geo_Lng),
+    SameAs_Extra: d.SameAs_Extra !== undefined ? s(d.SameAs_Extra) : s(existing?.SameAs_Extra),
     Updated_at: Date.now(),
   })
 }
@@ -5182,6 +5187,11 @@ async function upsertBlogPost(body) {
     Featured_Alt: normalized.Featured_Alt,
     Status: normalized.Status,
     Author: normalized.Author,
+    Author_Role: normalized.Author_Role,
+    Author_Bio: normalized.Author_Bio,
+    Author_Avatar: normalized.Author_Avatar,
+    FAQ_Items: normalized.FAQ_Items,
+    References: normalized.References,
     Focus_Keyword: normalized.Focus_Keyword,
     SEO_Title: normalized.SEO_Title,
     SEO_Description: normalized.SEO_Description,

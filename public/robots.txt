@@ -5,5 +5,12 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
-Sitemap: https://sakitchen.shop/sitemap.xml
+Sitemap: https://sakitchen.shop/sitemap_index.xml

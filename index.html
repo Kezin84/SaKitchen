@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
 
   <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover" />
 
   <!-- Google Tag Manager & GA4 (queue immediately in dataLayer; load external scripts on first interaction or after load to protect LCP/TBT) -->
   <script>
@@ -36,10 +36,10 @@
         window.addEventListener(events[i], loadAnalytics, { passive: true, once: true, capture: true });
       }
       if (document.readyState === 'complete') {
-        setTimeout(loadAnalytics, 3500);
+        setTimeout(loadAnalytics, 1500);
       } else {
         window.addEventListener('load', function () {
-          setTimeout(loadAnalytics, 3500);
+          setTimeout(loadAnalytics, 1500);
         }, { once: true });
       }
     })();
@@ -97,8 +97,8 @@
   <meta name="description" content="SA KITCHEN chuyên cung cấp ẩm thực chuẩn vị Việt Nam, cơm văn phòng, món nhậu và dịch vụ đi chợ hộ tại Manila, Philippines." />
   <meta name="keywords" content="sakitchen, sa kitchen, sa kitchen manila, đồ ăn việt manila, ẩm thực việt tại philippines, quán ăn việt philippines, ship đồ ăn manila, món nhậu manila" />
   <meta name="author" content="SA KITCHEN" />
-  <meta name="robots" content="index, follow" />
-  <link rel="canonical" href="https://sakitchen.shop/" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <link rel="canonical" href="https://sakitchen.shop/vi" />
 
   <meta property="og:title" content="SA KITCHEN - Ẩm Thực Việt Tại Philippines" />
   <meta property="og:description" content="Khám phá ngay thực đơn đa dạng từ cơm văn phòng, món nhậu bình dân đến dịch vụ đi chợ hộ. Đặt món Online 24/24 tại Manila!" />
@@ -312,19 +312,20 @@
       }, 80);
     });
   </script>
-  <!-- BLOCK MOBILE PINCH & GESTURE ZOOM (iOS Safari / WebView) -->
+  <!-- BLOCK PINCH & GESTURE ZOOM INSIDE TELEGRAM MINI APP WEBVIEW ONLY (keeps standard mobile browser accessibility/SEO compliant) -->
   <script>
     (function () {
-      var isMobileViewport = function () {
-        return window.innerWidth <= 768 ||
-          (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches);
+      var isTelegramWebView = function () {
+        var qs = (window.location.search || '') + (window.location.hash || '');
+        return /tgWebApp/i.test(qs) ||
+          Boolean(window.TelegramWebviewProxy || window.TelegramWebview || window.TelegramGameProxy) ||
+          /Telegram/i.test(navigator.userAgent || '');
       };
+      if (!isTelegramWebView()) return;
       var preventPinch = function (e) {
-        if (!isMobileViewport()) return;
         if (e.cancelable) e.preventDefault();
       };
       var preventMultiTouch = function (e) {
-        if (!isMobileViewport()) return;
         if (e.touches && e.touches.length > 1 && e.cancelable) {
           e.preventDefault();
         }

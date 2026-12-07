@@ -11,6 +11,9 @@ import { escapeHtml } from './blogSeo.js'
 
 export const CATALOG_LANGS = ['vi', 'en', 'zh-CN', 'fil', 'ko']
 
+export const DEFAULT_INDEX_ROBOTS =
+  'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+
 export const OG_LOCALE_BY_LANG = {
   vi: 'vi_VN',
   en: 'en_US',
@@ -261,11 +264,27 @@ export function getCatalogItemImages(item) {
     .filter((u) => Boolean(u) && !isBrokenImageUrl(u))
 }
 
+export function toProductCodeSlug(rawCode, fallback = 'sp') {
+  const clean = str(rawCode)
+  if (!clean) return fallback
+  const normalized = clean
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return normalized || toCatalogSlug(clean, fallback)
+}
+
 export function getProductCanonicalParams(item, lang = 'vi') {
   const activeLang = normalizeCatalogLang(lang)
   const rawName = resolveCatalogField(item, 'Ten_hang', activeLang) || str(item?.Ma_hang)
-  const productId = str(item?.Ma_hang) || toCatalogSlug(rawName, 'sp')
-  const productSlug = toCatalogSlug(rawName, toCatalogSlug(productId, 'san-pham'))
+  const rawCode = str(item?.Ma_hang)
+  const productId = toProductCodeSlug(rawCode || rawName, 'sp')
+  const productSlug = toCatalogSlug(rawName, productId || 'san-pham')
   return { lang: activeLang, productSlug, productId }
 }
 
@@ -291,6 +310,13 @@ export function findCatalogProductByUrlParams(items = [], params = {}, lang = 'v
       (item) => str(item?.Ma_hang).toLowerCase() === rawId.toLowerCase(),
     )
     if (ci) return ci
+    const targetCodeSlug = toProductCodeSlug(rawId, '')
+    if (targetCodeSlug) {
+      const byCodeSlug = (items || []).find(
+        (item) => toProductCodeSlug(item?.Ma_hang, '') === targetCodeSlug,
+      )
+      if (byCodeSlug) return byCodeSlug
+    }
   }
 
   const targetSlug = toCatalogSlug(rawSlugParam || rawId, '')
@@ -298,7 +324,9 @@ export function findCatalogProductByUrlParams(items = [], params = {}, lang = 'v
 
   if (rawSlugParam) {
     const directByCode = (items || []).find(
-      (item) => str(item?.Ma_hang).toLowerCase() === rawSlugParam.toLowerCase(),
+      (item) =>
+        str(item?.Ma_hang).toLowerCase() === rawSlugParam.toLowerCase() ||
+        toProductCodeSlug(item?.Ma_hang, '') === toProductCodeSlug(rawSlugParam, ''),
     )
     if (directByCode) return directByCode
   }
@@ -648,16 +676,35 @@ function truncateText(text = '', maxLen = 160) {
   return `${(lastSpace > maxLen * 0.6 ? cut.slice(0, lastSpace) : cut).trim()}…`
 }
 
+/**
+ * Picks the richest SEO <title> candidate that stays within Google/Rank Math 60-char budget,
+ * cleanly truncating the primary part if even the shortest candidate exceeds maxLen.
+ */
+export function fitSeoTitle(candidates = [], fallbackBase = '', brandSuffix = '', maxLen = 60) {
+  for (const cand of candidates) {
+    const clean = str(cand).replace(/\s+/g, ' ')
+    if (clean && clean.length <= maxLen) return clean
+  }
+  const suffix = str(brandSuffix)
+  const base = str(fallbackBase).replace(/\s+/g, ' ')
+  if (suffix && suffix.length + 6 < maxLen) {
+    const room = maxLen - suffix.length
+    return `${truncateText(base, room)}${suffix}`
+  }
+  return truncateText(base || candidates[0] || '', maxLen)
+}
+
 export function buildStorefrontHomeSeo(
   brand = {},
   lang = 'vi',
   origin = 'https://sakitchen.shop',
-  { rawItems = [], displayConfig = null, isRootPath = false } = {},
+  { rawItems = [], displayConfig = null } = {},
 ) {
   const activeLang = normalizeCatalogLang(lang)
   const cleanOrigin = str(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
   const siteName = brand?.siteName || brand?.name || 'SA KITCHEN'
-  const canonical = isRootPath ? `${cleanOrigin}/` : `${cleanOrigin}/${activeLang}`
+  // Always canonicalize root / to /vi so / and /vi never compete as duplicate content
+  const canonical = `${cleanOrigin}/${activeLang}`
   const alternates = buildHomeAlternates(cleanOrigin)
   const categories = rawItems.length
     ? buildCatalogCategories(rawItems, displayConfig, activeLang)
@@ -672,28 +719,54 @@ export function buildStorefrontHomeSeo(
       intro: brand?.seoIntro || DEFAULT_SEO_CONFIG.seoIntro,
     },
     en: {
-      title: `${siteName} - 24/7 Vietnamese Food Delivery in Manila, Philippines`,
+      title: fitSeoTitle(
+        [
+          `${siteName} - 24/7 Vietnamese Food Delivery Manila`,
+          `${siteName} - Vietnamese Food Manila 24/7`,
+        ],
+        `${siteName} - Vietnamese Food Delivery`,
+        '',
+        60,
+      ),
       description: `Order 260+ authentic Vietnamese dishes 24/7 in Manila, Pasay & Makati. Office rice meals, noodles, hotpot, BBQ & grocery delivery at ${siteName}.`,
       keywords: `${siteName}, Vietnamese food Manila, Vietnamese restaurant Philippines, 24/7 food delivery Manila, Pasay Vietnamese food, Makati Vietnamese food`,
       h1: `${siteName} - Authentic Vietnamese Food Delivered 24/7 in Manila`,
       intro: `Explore 260+ authentic Vietnamese rice meals, noodles, hotpot, grilled dishes and grocery services delivered fast 24/7 across Manila, Pasay & Makati.`,
     },
     'zh-CN': {
-      title: `${siteName} - 马尼拉24小时越南美食外卖 | 菲律宾越南菜`,
+      title: fitSeoTitle(
+        [`${siteName} - 马尼拉24小时越南美食外卖`, `${siteName} - 菲律宾越南菜外卖`],
+        `${siteName} - 马尼拉越南美食外卖`,
+        '',
+        60,
+      ),
       description: `${siteName} 马尼拉24小时在线点餐，提供260+道正宗越南美食：工作简餐、河粉、火锅、下酒菜、海鲜及代购服务，Pasay、Makati快速配送。`,
       keywords: `${siteName}, 马尼拉越南菜, 菲律宾越南美食, 马尼拉24小时外卖, Pasay外卖, Makati外卖`,
       h1: `${siteName} - 马尼拉24小时正宗越南美食外卖`,
       intro: `260+道正宗越南简餐、粉面、火锅、海鲜与下酒菜，支持5种语言在线点餐与拼单，马尼拉、Pasay、Makati 全天候快速配送。`,
     },
     fil: {
-      title: `${siteName} - 24/7 Vietnamese Food Delivery sa Manila, Philippines`,
+      title: fitSeoTitle(
+        [
+          `${siteName} - Pagkaing Vietnamese 24/7 sa Manila`,
+          `${siteName} - 24/7 Vietnamese Food Manila`,
+        ],
+        `${siteName} - Vietnamese Food Manila`,
+        '',
+        60,
+      ),
       description: `Umorder ng 260+ tunay na pagkaing Vietnamese 24/7 sa Manila, Pasay at Makati. Rice meals, noodles, hotpot, pulutan at pabili service sa ${siteName}.`,
       keywords: `${siteName}, Vietnamese food Manila, pagkaing Vietnamese Philippines, 24/7 food delivery Manila, Pasay food delivery, Makati food delivery`,
       h1: `${siteName} - Tunay na Pagkaing Vietnamese 24/7 sa Manila`,
       intro: `Mahigit 260+ masasarap na lutong Vietnamese tulad ng rice meals, noodles, hotpot at pulutan — mabilis na 24/7 delivery sa Manila, Pasay at Makati.`,
     },
     ko: {
-      title: `${siteName} - 마닐라 24시간 베트남 음식 배달 | 필리핀 베트남 맛집`,
+      title: fitSeoTitle(
+        [`${siteName} - 마닐라 24시간 베트남 음식 배달`, `${siteName} - 마닐라 베트남 맛집`],
+        `${siteName} - 마닐라 베트남 음식 배달`,
+        '',
+        60,
+      ),
       description: `마닐라·파사이·마카티 24시간 베트남 음식 온라인 주문! 덮밥, 쌀국수, 훠궈, 안주, 해산물 등 260+ 메뉴를 ${siteName}에서 빠르게 배달받으세요.`,
       keywords: `${siteName}, 마닐라 베트남 음식, 필리핀 베트남 맛집, 마닐라 24시간 배달, 파사이 배달, 마카티 배달`,
       h1: `${siteName} - 마닐라 24시간 정통 베트남 음식 배달`,
@@ -737,7 +810,7 @@ export function buildStorefrontHomeSeo(
     intro: localized.intro,
     canonical,
     ogType: 'restaurant',
-    robots: 'index, follow',
+    robots: DEFAULT_INDEX_ROBOTS,
     alternates,
     jsonLd: baseGraph,
   }
@@ -784,7 +857,16 @@ export function buildCategorySeoData(
   let intro = ''
 
   if (activeLang === 'en') {
-    title = `${shortCatDisplay} Menu (${count} Dishes) - ${siteName} Manila`
+    title = fitSeoTitle(
+      [
+        `${shortCatDisplay} Menu (${count} Dishes) - ${siteName} Manila`,
+        `${shortCatDisplay} (${count} Dishes) - ${siteName}`,
+        `${shortCatDisplay} Menu - ${siteName}`,
+      ],
+      `${shortCatDisplay} Menu`,
+      ` - ${siteName}`,
+      60,
+    )
     const pricePart = minPriceText ? ` starting from ${minPriceText}` : ''
     const samplePart = sampleNames ? `: ${sampleNames}` : ''
     description = truncateText(
@@ -795,7 +877,16 @@ export function buildCategorySeoData(
     h1 = `${shortCatDisplay} - ${siteName} Manila`
     intro = `${count} Vietnamese dishes in ${catDisplay}${pricePart}. Freshly cooked & delivered 24/7 in Manila, Pasay and Makati.`
   } else if (activeLang === 'zh-CN') {
-    title = `${shortCatDisplay}菜单（${count}道菜） - ${siteName} 马尼拉24小时外卖`
+    title = fitSeoTitle(
+      [
+        `${shortCatDisplay}菜单（${count}道菜） - ${siteName} 马尼拉外卖`,
+        `${shortCatDisplay}菜单（${count}道菜） - ${siteName}`,
+        `${shortCatDisplay} - ${siteName}`,
+      ],
+      `${shortCatDisplay}菜单`,
+      ` - ${siteName}`,
+      60,
+    )
     const pricePart = minPriceText ? `，${minPriceText}起` : ''
     const samplePart = sampleNames ? `：${sampleNames}` : ''
     description = truncateText(
@@ -806,7 +897,16 @@ export function buildCategorySeoData(
     h1 = `${shortCatDisplay} - ${siteName} 马尼拉外卖`
     intro = `精选${count}道${catDisplay}美食${pricePart}，马尼拉、Pasay、Makati 全天候24小时新鲜现做配送。`
   } else if (activeLang === 'fil') {
-    title = `Menu ng ${shortCatDisplay} (${count} Ulam) - ${siteName} Manila`
+    title = fitSeoTitle(
+      [
+        `Menu ng ${shortCatDisplay} (${count} Ulam) - ${siteName} Manila`,
+        `${shortCatDisplay} (${count} Ulam) - ${siteName}`,
+        `${shortCatDisplay} - ${siteName}`,
+      ],
+      shortCatDisplay,
+      ` - ${siteName}`,
+      60,
+    )
     const pricePart = minPriceText ? ` simula ${minPriceText}` : ''
     const samplePart = sampleNames ? `: ${sampleNames}` : ''
     description = truncateText(
@@ -817,7 +917,16 @@ export function buildCategorySeoData(
     h1 = `${shortCatDisplay} - ${siteName} Manila`
     intro = `${count} masasarap na pagkain sa ${catDisplay}${pricePart}. Bagong luto at 24/7 delivery sa Manila, Pasay at Makati.`
   } else if (activeLang === 'ko') {
-    title = `${shortCatDisplay} 메뉴 (${count}종) - ${siteName} 마닐라 24시간 배달`
+    title = fitSeoTitle(
+      [
+        `${shortCatDisplay} 메뉴 (${count}종) - ${siteName} 마닐라 배달`,
+        `${shortCatDisplay} 메뉴 (${count}종) - ${siteName}`,
+        `${shortCatDisplay} - ${siteName}`,
+      ],
+      `${shortCatDisplay} 메뉴`,
+      ` - ${siteName}`,
+      60,
+    )
     const pricePart = minPriceText ? ` (${minPriceText}~)` : ''
     const samplePart = sampleNames ? `: ${sampleNames}` : ''
     description = truncateText(
@@ -828,7 +937,16 @@ export function buildCategorySeoData(
     h1 = `${shortCatDisplay} - ${siteName} 마닐라`
     intro = `${catDisplay} 인기 메뉴 ${count}종${pricePart}. 마닐라·파사이·마카티 24시간 신선하게 조리해 배달합니다.`
   } else {
-    title = `Thực đơn ${shortCatDisplay} (${count} món) - ${siteName} Manila`
+    title = fitSeoTitle(
+      [
+        `Thực đơn ${shortCatDisplay} (${count} món) - ${siteName} Manila`,
+        `Thực đơn ${shortCatDisplay} (${count} món) - ${siteName}`,
+        `${shortCatDisplay} - ${siteName}`,
+      ],
+      `Thực đơn ${shortCatDisplay}`,
+      ` - ${siteName}`,
+      60,
+    )
     const pricePart = minPriceText ? ` từ ${minPriceText}` : ''
     const samplePart = sampleNames ? `: ${sampleNames}` : ''
     description = truncateText(
@@ -938,7 +1056,7 @@ export function buildCategorySeoData(
     canonical,
     ogType: 'website',
     image: shareImage,
-    robots: 'index, follow',
+    robots: DEFAULT_INDEX_ROBOTS,
     alternates,
     jsonLd,
   }
@@ -980,7 +1098,16 @@ export function buildProductSeoData(
   let keywords = ''
 
   if (activeLang === 'en') {
-    title = priceText ? `${name} (${priceText}) - ${siteName} Manila` : `${name} - ${siteName} Manila`
+    title = fitSeoTitle(
+      [
+        priceText ? `${name} (${priceText}) - ${siteName} Manila` : '',
+        priceText ? `${name} (${priceText}) - ${siteName}` : '',
+        `${name} - ${siteName}`,
+      ],
+      name,
+      ` - ${siteName}`,
+      60,
+    )
     const catPart = catText ? ` (${catText})` : ''
     const baseDesc = descRaw
       ? `${descRaw} Price: ${priceText}${unitSuffix}. Order 24/7 in Manila, Pasay & Makati at ${siteName}.`
@@ -990,7 +1117,16 @@ export function buildProductSeoData(
       .filter(Boolean)
       .join(', ')
   } else if (activeLang === 'zh-CN') {
-    title = priceText ? `${name}（${priceText}） - ${siteName} 马尼拉外卖` : `${name} - ${siteName} 马尼拉外卖`
+    title = fitSeoTitle(
+      [
+        priceText ? `${name}（${priceText}） - ${siteName} 马尼拉外卖` : '',
+        priceText ? `${name}（${priceText}） - ${siteName}` : '',
+        `${name} - ${siteName}`,
+      ],
+      name,
+      ` - ${siteName}`,
+      60,
+    )
     const catPart = catText ? `（${catText}）` : ''
     const baseDesc = descRaw
       ? `${descRaw} 售价 ${priceText}${unitSuffix}，${siteName} 马尼拉24小时快速配送。`
@@ -1000,7 +1136,16 @@ export function buildProductSeoData(
       .filter(Boolean)
       .join(', ')
   } else if (activeLang === 'fil') {
-    title = priceText ? `${name} (${priceText}) - ${siteName} Manila` : `${name} - ${siteName} Manila`
+    title = fitSeoTitle(
+      [
+        priceText ? `${name} (${priceText}) - ${siteName} Manila` : '',
+        priceText ? `${name} (${priceText}) - ${siteName}` : '',
+        `${name} - ${siteName}`,
+      ],
+      name,
+      ` - ${siteName}`,
+      60,
+    )
     const catPart = catText ? ` (${catText})` : ''
     const baseDesc = descRaw
       ? `${descRaw} Presyo: ${priceText}${unitSuffix}. 24/7 Vietnamese food delivery sa Manila, Pasay at Makati mula sa ${siteName}.`
@@ -1010,7 +1155,16 @@ export function buildProductSeoData(
       .filter(Boolean)
       .join(', ')
   } else if (activeLang === 'ko') {
-    title = priceText ? `${name} (${priceText}) - ${siteName} 마닐라` : `${name} - ${siteName} 마닐라`
+    title = fitSeoTitle(
+      [
+        priceText ? `${name} (${priceText}) - ${siteName} 마닐라` : '',
+        priceText ? `${name} (${priceText}) - ${siteName}` : '',
+        `${name} - ${siteName}`,
+      ],
+      name,
+      ` - ${siteName}`,
+      60,
+    )
     const catPart = catText ? ` (${catText})` : ''
     const baseDesc = descRaw
       ? `${descRaw} 가격 ${priceText}${unitSuffix}. ${siteName} 마닐라·파사이·마카티 24시간 배달.`
@@ -1020,7 +1174,15 @@ export function buildProductSeoData(
       .filter(Boolean)
       .join(', ')
   } else {
-    title = priceText ? `${name} (${priceText}) - ${siteName}` : `${name} - ${siteName}`
+    title = fitSeoTitle(
+      [
+        priceText ? `${name} (${priceText}) - ${siteName}` : '',
+        `${name} - ${siteName}`,
+      ],
+      name,
+      ` - ${siteName}`,
+      60,
+    )
     const catPart = catText ? ` thuộc mục ${catText}` : ''
     const baseDesc = descRaw
       ? `${descRaw} Giá ${priceText}${unitSuffix}. Giao nhanh 24/24 tại Manila, Pasay, Makati - ${siteName}.`
@@ -1118,7 +1280,7 @@ export function buildProductSeoData(
     canonical,
     ogType: 'product',
     image: shareImage,
-    robots: 'index, follow',
+    robots: DEFAULT_INDEX_ROBOTS,
     alternates,
     jsonLd,
     meta: {

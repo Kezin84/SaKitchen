@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getOneSheet } from '@/config/api'
-import { resolveBrandAssets } from '@/utils/brandAssets.js'
+import { resolveBrandAssets, toOptimizedImageUrl } from '@/utils/brandAssets.js'
 import {
   normalizeThemeConfig,
   buildStorefrontThemeVars,
@@ -17,7 +17,9 @@ import {
   estimateReadingMinutes,
   buildAutoExcerpt,
   buildBlogListJsonLd,
+  buildBlogCategoryJsonLd,
 } from '@/utils/blogSeo.js'
+import { DEFAULT_INDEX_ROBOTS } from '@/utils/catalogSeo.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -29,7 +31,9 @@ const brand = ref(resolveBrandAssets(null, 'SA KITCHEN'))
 const themeConfig = ref(normalizeThemeConfig(null))
 const themeMode = ref('light')
 
-const selectedCategorySlug = ref(String(route.query.cat || '').trim())
+const selectedCategorySlug = ref(
+  String(route.params.categorySlug || route.query.cat || '').trim(),
+)
 const searchQuery = ref(String(route.query.q || '').trim())
 const currentPage = ref(1)
 const PAGE_SIZE = 9
@@ -81,23 +85,40 @@ function toggleThemeMode() {
   } catch {}
 }
 
+const activeCategoryObj = computed(
+  () => allCategoryTabs.value.find((c) => c.Slug === selectedCategorySlug.value) || null,
+)
+
 function updateDocumentMeta() {
-  const activeCat = allCategoryTabs.value.find((c) => c.Slug === selectedCategorySlug.value)
+  const activeCat = activeCategoryObj.value
+  const origin = window.location.origin
   const title = activeCat
     ? `${activeCat.Name} - Blog ${brand.value.siteName}`
     : `Blog & Cẩm Nang Ẩm Thực - ${brand.value.siteName}`
   const desc = activeCat?.Description
     ? activeCat.Description
-    : `Tổng hợp bài viết, cẩm nang ẩm thực Việt tại Manila và tin tức mới nhất từ ${brand.value.siteName}.`
+    : activeCat
+      ? `Tổng hợp bài viết chuyên mục ${activeCat.Name} chuẩn vị Việt tại Manila từ ${brand.value.siteName}.`
+      : `Tổng hợp bài viết, cẩm nang ẩm thực Việt tại Manila và tin tức mới nhất từ ${brand.value.siteName}.`
+  const canonicalHref = activeCat
+    ? `${origin}/blog/danh-muc/${encodeURIComponent(activeCat.Slug)}`
+    : `${origin}/blog`
 
+  document.documentElement.lang = 'vi'
   document.title = title
   const metaDesc = document.querySelector('meta[name="description"]')
   if (metaDesc) metaDesc.setAttribute('content', desc)
+  const metaRobots = document.querySelector('meta[name="robots"]')
+  if (metaRobots) metaRobots.setAttribute('content', DEFAULT_INDEX_ROBOTS)
   const canonical = document.querySelector('link[rel="canonical"]')
-  if (canonical) canonical.setAttribute('href', `${window.location.origin}/blog`)
+  if (canonical) canonical.setAttribute('href', canonicalHref)
   const jsonLdEl = document.getElementById('sa-seo-jsonld')
   if (jsonLdEl) {
-    jsonLdEl.textContent = JSON.stringify(buildBlogListJsonLd(brand.value, window.location.origin))
+    jsonLdEl.textContent = JSON.stringify(
+      activeCat
+        ? buildBlogCategoryJsonLd(activeCat, filteredPosts.value, brand.value, origin)
+        : buildBlogListJsonLd(brand.value, origin),
+    )
   }
 }
 
@@ -137,10 +158,15 @@ async function loadData() {
 onMounted(loadData)
 
 watch(
-  () => route.query.cat,
-  (val) => {
-    selectedCategorySlug.value = String(val || '').trim()
+  () => [route.params.categorySlug, route.query.cat],
+  ([paramCat, queryCat]) => {
+    const nextCat = String(paramCat || queryCat || '').trim()
+    selectedCategorySlug.value = nextCat
     currentPage.value = 1
+    // Canonicalize legacy /blog?cat=slug to clean Silo /blog/danh-muc/slug
+    if (!paramCat && queryCat) {
+      router.replace({ name: 'blog-category', params: { categorySlug: String(queryCat).trim() } })
+    }
     updateDocumentMeta()
   },
 )
@@ -210,7 +236,11 @@ const pagedPosts = computed(() => {
 function selectCategory(slug) {
   selectedCategorySlug.value = slug
   currentPage.value = 1
-  router.replace({ path: '/blog', query: slug ? { cat: slug } : {} })
+  if (slug) {
+    router.push({ name: 'blog-category', params: { categorySlug: slug } })
+  } else {
+    router.push({ name: 'blog-list' })
+  }
 }
 
 function goToPage(nextPage) {
@@ -312,11 +342,23 @@ function formatDate(ts) {
         <div class="blog-breadcrumb">
           <RouterLink to="/vi">Trang chủ</RouterLink>
           <i class="ri-arrow-right-s-line"></i>
-          <span>Blog</span>
+          <RouterLink v-if="activeCategoryObj" to="/blog">Blog</RouterLink>
+          <span v-else>Blog</span>
+          <template v-if="activeCategoryObj">
+            <i class="ri-arrow-right-s-line"></i>
+            <span>{{ activeCategoryObj.Name }}</span>
+          </template>
         </div>
-        <h1 class="blog-h1">Blog &amp; Cẩm Nang Ẩm Thực {{ brand.siteName }}</h1>
+        <h1 class="blog-h1">
+          {{ activeCategoryObj ? `${activeCategoryObj.Name} — Blog ${brand.siteName}` : `Blog & Cẩm Nang Ẩm Thực ${brand.siteName}` }}
+        </h1>
         <p class="blog-hero-desc">
-          Khám phá bí quyết ẩm thực Việt chuẩn vị, gợi ý món ngon mỗi ngày và kinh nghiệm ăn uống tại Manila, Philippines.
+          {{
+            activeCategoryObj?.Description ||
+            (activeCategoryObj
+              ? `Tổng hợp bài viết chuyên mục ${activeCategoryObj.Name} từ ${brand.siteName} tại Manila, Philippines.`
+              : 'Khám phá bí quyết ẩm thực Việt chuẩn vị, gợi ý món ngon mỗi ngày và kinh nghiệm ăn uống tại Manila, Philippines.')
+          }}
         </p>
 
         <div class="blog-search-row">
@@ -340,27 +382,27 @@ function formatDate(ts) {
           </div>
         </div>
 
-        <!-- AUTO CATEGORY FILTER PILLS -->
-        <div class="cat-pills-row">
-          <button
-            type="button"
+        <!-- AUTO CATEGORY FILTER PILLS (SILO LINKS) -->
+        <nav class="cat-pills-row" aria-label="Chuyên mục Blog">
+          <RouterLink
+            to="/blog"
             class="cat-pill"
             :class="{ active: !selectedCategorySlug }"
-            @click="selectCategory('')"
+            @click="currentPage = 1"
           >
             Tất cả <span>{{ posts.length }}</span>
-          </button>
-          <button
+          </RouterLink>
+          <RouterLink
             v-for="cat in allCategoryTabs"
             :key="cat.Slug"
-            type="button"
+            :to="`/blog/danh-muc/${encodeURIComponent(cat.Slug)}`"
             class="cat-pill"
             :class="{ active: selectedCategorySlug === cat.Slug }"
-            @click="selectCategory(cat.Slug)"
+            @click="currentPage = 1"
           >
             {{ cat.Name }} <span>{{ cat.count }}</span>
-          </button>
-        </div>
+          </RouterLink>
+        </nav>
       </section>
 
       <!-- LOADING SKELETON -->
@@ -407,8 +449,9 @@ function formatDate(ts) {
           <div class="fc-media">
             <img
               v-if="featuredPost.Featured_Image"
-              :src="featuredPost.Featured_Image"
+              :src="toOptimizedImageUrl(featuredPost.Featured_Image, { width: 960, crop: 'limit' })"
               :alt="featuredPost.Featured_Alt || featuredPost.Title"
+              decoding="async"
             />
             <div v-else class="fc-placeholder">
               <i class="ri-restaurant-line"></i>
@@ -939,6 +982,7 @@ function formatDate(ts) {
   gap: 8px;
 }
 .cat-pill {
+  text-decoration: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;

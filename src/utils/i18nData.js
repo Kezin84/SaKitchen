@@ -220,6 +220,21 @@ function safeDecodeParam(val) {
   }
 }
 
+export function toProductCodeSlug(rawCode, fallback = 'sp') {
+  const clean = str(rawCode)
+  if (!clean) return fallback
+  const normalized = clean
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return normalized || toUrlSlug(clean, fallback)
+}
+
 export function getProductUrlParams(item, lang = 'vi') {
   const activeLang = DATA_LANG_CODES.includes(lang) ? lang : 'vi'
   const normalized = item?.i18n ? item : { ...item, i18n: normalizeProductI18n(item) }
@@ -228,8 +243,8 @@ export function getProductUrlParams(item, lang = 'vi') {
     resolveProductField(normalized, 'Ten_hang', activeLang) ||
     str(item?.Ten_hang) ||
     str(item?.Ma_hang)
-  const productId = str(item?.Ma_hang) || toUrlSlug(rawName, 'sp')
-  const productSlug = toUrlSlug(rawName, toUrlSlug(productId, 'san-pham'))
+  const productId = toProductCodeSlug(str(item?.Ma_hang) || rawName, 'sp')
+  const productSlug = toUrlSlug(rawName, productId || 'san-pham')
 
   return {
     productSlug,
@@ -262,7 +277,7 @@ export function findProductByUrlParams(items = [], params = {}, lang = 'vi') {
   const rawId = safeDecodeParam(params.productId)
   const rawSlugParam = safeDecodeParam(params.productSlug)
 
-  // 1. Exact ID match first (guaranteed unique even when product names repeat)
+  // 1. Exact ID match first (guaranteed unique even when product names repeat; supports legacy uppercase/underscore codes)
   if (rawId) {
     const exact = (items || []).find((item) => str(item?.Ma_hang) === rawId)
     if (exact) return exact
@@ -270,6 +285,13 @@ export function findProductByUrlParams(items = [], params = {}, lang = 'vi') {
       (item) => str(item?.Ma_hang).toLowerCase() === rawId.toLowerCase(),
     )
     if (ci) return ci
+    const targetCodeSlug = toProductCodeSlug(rawId, '')
+    if (targetCodeSlug) {
+      const bySlug = (items || []).find(
+        (item) => toProductCodeSlug(item?.Ma_hang, '') === targetCodeSlug,
+      )
+      if (bySlug) return bySlug
+    }
   }
 
   // 2. Fallback: match by Ma_hang in single-param URL or by productSlug across languages
@@ -277,8 +299,11 @@ export function findProductByUrlParams(items = [], params = {}, lang = 'vi') {
   if (!targetProductSlug && !rawSlugParam) return null
 
   if (rawSlugParam) {
+    const targetRawSlug = toProductCodeSlug(rawSlugParam, '')
     const directByCode = (items || []).find(
-      (item) => str(item?.Ma_hang).toLowerCase() === rawSlugParam.toLowerCase(),
+      (item) =>
+        str(item?.Ma_hang).toLowerCase() === rawSlugParam.toLowerCase() ||
+        (targetRawSlug && toProductCodeSlug(item?.Ma_hang, '') === targetRawSlug),
     )
     if (directByCode) return directByCode
   }

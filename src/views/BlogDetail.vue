@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { getOneSheet } from '@/config/api'
 import { getAuthorizedAdminUser } from '@/config/adminAuth'
-import { resolveBrandAssets } from '@/utils/brandAssets.js'
+import { resolveBrandAssets, toOptimizedImageUrl } from '@/utils/brandAssets.js'
 import {
   normalizeThemeConfig,
   buildStorefrontThemeVars,
@@ -18,12 +18,22 @@ import {
   estimateReadingMinutes,
   buildAutoExcerpt,
   buildBlogJsonLd,
+  toRobotsMetaContent,
+  normalizeCompareVi,
 } from '@/utils/blogSeo.js'
+import {
+  isProductPubliclyVisible,
+  buildProductPath,
+  formatCatalogPrice,
+  getItemFinalPrice,
+  getCatalogItemImages,
+} from '@/utils/catalogSeo.js'
 
 const route = useRoute()
 
 const loading = ref(true)
 const allPosts = ref([])
+const menuDishes = ref([])
 const post = ref(null)
 const isAdminPreview = ref(false)
 const brand = ref(resolveBrandAssets(null, 'SA KITCHEN'))
@@ -104,6 +114,40 @@ const relatedPosts = computed(() => {
   return [...sameCat, ...others].slice(0, 3)
 })
 
+const relatedMenuDishes = computed(() => {
+  if (!post.value || !menuDishes.value.length) return []
+  const haystack = normalizeCompareVi(
+    `${post.value.Focus_Keyword} ${post.value.Title} ${post.value.Category_Name} ${post.value.Tags}`,
+  )
+  const tokens = [...new Set(haystack.split(/[^a-z0-9]+/).filter((t) => t.length >= 2))]
+
+  const scored = menuDishes.value.map((dish, idx) => {
+    const nameNorm = normalizeCompareVi(dish.Ten_hang || '')
+    const catNorm = normalizeCompareVi(`${dish.Danh_muc_cha || ''} ${dish.Danh_muc || ''}`)
+    let score = 0
+    for (const tk of tokens) {
+      if (nameNorm.includes(tk)) score += 3
+      if (catNorm.includes(tk)) score += 2
+    }
+    if (Number(dish.Top_at || 0) > 0) score += 1
+    if (getCatalogItemImages(dish).length > 0) score += 1
+    return { dish, score, idx }
+  })
+
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx)
+  return scored.slice(0, 4).map((x) => x.dish)
+})
+
+const authorInitial = computed(() => {
+  const name = String(post.value?.Author || brand.value.siteName || 'S').trim()
+  return (name[0] || 'S').toUpperCase()
+})
+
+const hasDistinctUpdatedDate = computed(() => {
+  if (!post.value?.Published_at || !post.value?.Updated_at) return false
+  return formatDate(post.value.Updated_at) !== formatDate(post.value.Published_at)
+})
+
 function applySeoHead(currentPost) {
   if (!currentPost) {
     document.title = `Không tìm thấy bài viết - ${brand.value.siteName}`
@@ -124,7 +168,7 @@ function applySeoHead(currentPost) {
     if (el && val) el.setAttribute(attr, val)
   }
   setMeta('meta[name="description"]', 'content', desc)
-  setMeta('meta[name="robots"]', 'content', currentPost.Robots || 'index, follow')
+  setMeta('meta[name="robots"]', 'content', toRobotsMetaContent(currentPost.Robots))
   setMeta('link[rel="canonical"]', 'href', canonicalUrl)
   setMeta('meta[property="og:title"]', 'content', title)
   setMeta('meta[property="og:description"]', 'content', desc)
@@ -177,14 +221,16 @@ async function resolveCurrentPost() {
 async function loadData() {
   loading.value = true
   try {
-    const [postsRes, logoRes, displayRes] = await Promise.all([
+    const [postsRes, logoRes, displayRes, dishesRes] = await Promise.all([
       getOneSheet('blog_posts'),
       getOneSheet('logo'),
       getOneSheet('display_config'),
+      getOneSheet('hang_hoa').catch(() => ({ data: [] })),
     ])
     allPosts.value = (postsRes?.data || [])
       .map((r) => normalizeBlogPost(r))
       .sort(compareBlogPosts)
+    menuDishes.value = (dishesRes?.data || []).filter((m) => isProductPubliclyVisible(m))
     brand.value = resolveBrandAssets(logoRes?.data?.[0] || null, 'SA KITCHEN')
     const displayRow =
       (displayRes?.data || []).find((r) => r.ID === 'DEFAULT') || displayRes?.data?.[0] || null
@@ -362,7 +408,7 @@ function formatDate(ts) {
           <RouterLink to="/blog">Blog</RouterLink>
           <template v-if="post.Category_Name && post.Category_Slug">
             <i class="ri-arrow-right-s-line"></i>
-            <RouterLink :to="`/blog?cat=${encodeURIComponent(post.Category_Slug)}`">
+            <RouterLink :to="`/blog/danh-muc/${encodeURIComponent(post.Category_Slug)}`">
               {{ post.Category_Name }}
             </RouterLink>
           </template>
@@ -372,7 +418,7 @@ function formatDate(ts) {
         <header class="art-header">
           <RouterLink
             v-if="post.Category_Name && post.Category_Slug"
-            :to="`/blog?cat=${encodeURIComponent(post.Category_Slug)}`"
+            :to="`/blog/danh-muc/${encodeURIComponent(post.Category_Slug)}`"
             class="art-cat-pill"
           >
             {{ post.Category_Name }}
@@ -384,7 +430,11 @@ function formatDate(ts) {
             <span><i class="ri-user-smile-line"></i> {{ post.Author }}</span>
             <span v-if="post.Published_at || post.Updated_at">
               <i class="ri-calendar-line"></i>
-              {{ formatDate(post.Published_at || post.Updated_at) }}
+              Đăng: {{ formatDate(post.Published_at || post.Updated_at) }}
+            </span>
+            <span v-if="hasDistinctUpdatedDate">
+              <i class="ri-refresh-line"></i>
+              Cập nhật: {{ formatDate(post.Updated_at) }}
             </span>
             <span><i class="ri-time-line"></i> {{ readingMinutes }} phút đọc</span>
           </div>
@@ -392,7 +442,11 @@ function formatDate(ts) {
 
         <!-- FEATURED IMAGE -->
         <figure v-if="post.Featured_Image" class="art-cover">
-          <img :src="post.Featured_Image" :alt="post.Featured_Alt || post.Title" />
+          <img
+            :src="toOptimizedImageUrl(post.Featured_Image, { width: 1200, crop: 'limit' })"
+            :alt="post.Featured_Alt || post.Title"
+            decoding="async"
+          />
           <figcaption v-if="post.Featured_Alt && post.Featured_Alt !== post.Title">
             {{ post.Featured_Alt }}
           </figcaption>
@@ -432,6 +486,103 @@ function formatDate(ts) {
 
         <!-- ARTICLE CONTENT -->
         <div class="art-prose" v-html="renderedArticle.html"></div>
+
+        <!-- FAQ SECTION (MATCHES FAQPage JSON-LD) -->
+        <section v-if="post.FAQ_Items && post.FAQ_Items.length" class="art-faq-section" aria-label="Câu hỏi thường gặp">
+          <h2 class="art-sub-heading">
+            <i class="ri-questionnaire-line"></i>
+            <span>Câu hỏi thường gặp</span>
+          </h2>
+          <div class="art-faq-list">
+            <details v-for="(faq, fIdx) in post.FAQ_Items" :key="'art-faq-' + fIdx" class="art-faq-item" :open="fIdx === 0">
+              <summary class="art-faq-q">{{ faq.q }}</summary>
+              <p class="art-faq-a">{{ faq.a }}</p>
+            </details>
+          </div>
+        </section>
+
+        <!-- REFERENCES / CITATIONS (E-E-A-T) -->
+        <section v-if="post.referencesList && post.referencesList.length" class="art-refs-section" aria-label="Nguồn tham khảo">
+          <h2 class="art-sub-heading is-sm">
+            <i class="ri-book-open-line"></i>
+            <span>Nguồn tham khảo</span>
+          </h2>
+          <ol class="art-refs-list">
+            <li v-for="(refItem, rIdx) in post.referencesList" :key="'ref-' + rIdx">
+              <a
+                v-if="refItem.url"
+                :href="refItem.url"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {{ refItem.label }}
+              </a>
+              <span v-else>{{ refItem.label }}</span>
+            </li>
+          </ol>
+        </section>
+
+        <!-- E-E-A-T AUTHOR BIO CARD -->
+        <section class="art-author-box" aria-label="Thông tin tác giả">
+          <div class="aab-avatar">
+            <img v-if="post.Author_Avatar" :src="post.Author_Avatar" :alt="post.Author" loading="lazy" />
+            <span v-else>{{ authorInitial }}</span>
+          </div>
+          <div class="aab-body">
+            <div class="aab-head">
+              <strong class="aab-name">{{ post.Author }}</strong>
+              <span class="aab-badge"><i class="ri-verified-badge-fill"></i> Đã kiểm duyệt</span>
+            </div>
+            <div class="aab-role">
+              {{ post.Author_Role || `Đội ngũ Bếp & Biên tập Ẩm thực ${brand.siteName}` }}
+            </div>
+            <p class="aab-bio">
+              {{
+                post.Author_Bio ||
+                `Nội dung được tổng hợp và kiểm chứng trực tiếp từ kinh nghiệm vận hành hệ thống bếp Việt 24/24 ${brand.siteName} tại Metro Manila, Philippines.`
+              }}
+            </p>
+            <div class="aab-links">
+              <RouterLink to="/gioi-thieu">Tìm hiểu về {{ brand.siteName }}</RouterLink>
+              <span>·</span>
+              <RouterLink to="/lien-he">Thông tin liên hệ chính chủ</RouterLink>
+            </div>
+          </div>
+        </section>
+
+        <!-- RELATED MENU DISHES (PASS LINK JUICE FROM BLOG -> PRODUCT PAGES) -->
+        <section v-if="relatedMenuDishes.length" class="art-dishes-section" aria-label="Món ngon gợi ý">
+          <div class="ads-head">
+            <h2 class="art-sub-heading is-sm">
+              <i class="ri-restaurant-2-line"></i>
+              <span>Món ngon liên quan từ thực đơn {{ brand.siteName }}</span>
+            </h2>
+            <RouterLink to="/vi" class="ads-all-link">Xem đủ 260+ món →</RouterLink>
+          </div>
+          <div class="ads-grid">
+            <RouterLink
+              v-for="dish in relatedMenuDishes"
+              :key="'art-dish-' + dish.Ma_hang"
+              :to="buildProductPath(dish, 'vi')"
+              class="ads-card"
+            >
+              <div class="ads-thumb">
+                <img
+                  v-if="getCatalogItemImages(dish)[0]"
+                  :src="toOptimizedImageUrl(getCatalogItemImages(dish)[0], { width: 320, crop: 'limit' })"
+                  :alt="dish.Ten_hang"
+                  loading="lazy"
+                  decoding="async"
+                />
+                <div v-else class="ads-thumb-empty"><i class="ri-bowl-line"></i></div>
+              </div>
+              <div class="ads-info">
+                <span class="ads-name">{{ dish.Ten_hang }}</span>
+                <span class="ads-price">{{ formatCatalogPrice(getItemFinalPrice(dish), dish.Don_vi_tien_te) }}</span>
+              </div>
+            </RouterLink>
+          </div>
+        </section>
 
         <!-- TAGS + SHARE -->
         <div class="art-footer-bar">
@@ -495,9 +646,10 @@ function formatDate(ts) {
             <div class="rel-media">
               <img
                 v-if="rel.Featured_Image"
-                :src="rel.Featured_Image"
+                :src="toOptimizedImageUrl(rel.Featured_Image, { width: 520, crop: 'limit' })"
                 :alt="rel.Featured_Alt || rel.Title"
                 loading="lazy"
+                decoding="async"
               />
               <div v-else class="rel-placeholder">
                 <i class="ri-article-line"></i>
@@ -1132,6 +1284,249 @@ function formatDate(ts) {
 }
 
 /* TAGS & SHARE */
+/* E-E-A-T FAQ, Citations, Author Bio & Related Dishes */
+.art-sub-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--sa-heading);
+}
+.art-sub-heading.is-sm {
+  font-size: 15.5px;
+}
+.art-sub-heading i {
+  color: var(--sa-accent);
+}
+
+.art-faq-section {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--sa-border);
+}
+.art-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.art-faq-item {
+  border: 1px solid var(--sa-border);
+  border-radius: 12px;
+  background: var(--sa-surface-2, var(--sa-bg));
+  padding: 12px 14px;
+}
+.art-faq-q {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 14.5px;
+  color: var(--sa-heading);
+  list-style: none;
+}
+.art-faq-q::-webkit-details-marker {
+  display: none;
+}
+.art-faq-a {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--sa-text);
+}
+
+.art-refs-section {
+  margin-top: 22px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px dashed var(--sa-border);
+  background: var(--sa-surface-2, var(--sa-bg));
+}
+.art-refs-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13.5px;
+  color: var(--sa-muted);
+}
+.art-refs-list a {
+  color: var(--sa-accent);
+  text-decoration: underline;
+  word-break: break-word;
+}
+
+.art-author-box {
+  margin-top: 24px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--sa-border);
+  background: var(--sa-surface-2, var(--sa-bg));
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.aab-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--sa-accent);
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.aab-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.aab-body {
+  min-width: 0;
+  flex: 1;
+}
+.aab-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.aab-name {
+  font-size: 15px;
+  color: var(--sa-heading);
+}
+.aab-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(5, 150, 105, 0.12);
+  color: var(--sa-accent);
+}
+.aab-role {
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sa-muted);
+}
+.aab-bio {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--sa-text);
+}
+.aab-links {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.aab-links a {
+  color: var(--sa-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.aab-links a:hover {
+  text-decoration: underline;
+}
+
+.art-dishes-section {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--sa-border);
+}
+.ads-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.ads-head .art-sub-heading {
+  margin-bottom: 0;
+}
+.ads-all-link {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sa-accent);
+  text-decoration: none;
+}
+.ads-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (min-width: 640px) {
+  .ads-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.ads-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--sa-border);
+  background: var(--sa-surface);
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+.ads-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--sa-accent);
+}
+.ads-thumb {
+  aspect-ratio: 4 / 3;
+  background: var(--sa-surface-2, var(--sa-bg));
+  overflow: hidden;
+}
+.ads-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.ads-thumb-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sa-muted);
+  font-size: 24px;
+}
+.ads-info {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ads-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sa-heading);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ads-price {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--sa-accent);
+}
+
 .art-footer-bar {
   margin-top: 28px;
   padding-top: 18px;

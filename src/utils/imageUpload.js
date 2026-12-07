@@ -11,10 +11,24 @@ const MIN_DIMENSION_PX = 320
 const MAX_SCALE_ROUNDS = 5
 const QUALITY_SEARCH_STEPS = 5
 
+function toSeoBaseName(name, fallback = 'sa-kitchen-image') {
+  const raw = String(name || '').trim()
+  const base = raw.replace(/\.[^/.]+$/, '')
+  const slug = base
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 72)
+  return slug || fallback
+}
+
 function toJpgFileName(name) {
-  const raw = String(name || 'image').trim() || 'image'
-  const base = raw.replace(/\.[^/.]+$/, '') || 'image'
-  return `${base}.jpg`
+  return `${toSeoBaseName(name, 'sa-kitchen-mon-an')}.jpg`
 }
 
 function loadImageElement(file) {
@@ -101,7 +115,7 @@ export async function compressImageToJpg(file, options = {}) {
   const minQuality = options.minQuality ?? DEFAULT_MIN_QUALITY
   const maxQuality = options.maxQuality ?? DEFAULT_MAX_QUALITY
   const backgroundColor = options.backgroundColor ?? '#ffffff'
-  const originalName = 'name' in file ? file.name : 'image.jpg'
+  const originalName = options.slugHint || ('name' in file ? file.name : 'sa-kitchen-mon-an.jpg')
   const jpgName = toJpgFileName(originalName)
 
   const img = await loadImageElement(file)
@@ -186,9 +200,7 @@ async function requestCloudinarySignature(folder) {
 }
 
 function toPngFileName(name) {
-  const raw = String(name || 'icon').trim() || 'icon'
-  const base = raw.replace(/\.[^/.]+$/, '') || 'icon'
-  return `${base}.png`
+  return `${toSeoBaseName(name, 'sa-kitchen-icon')}.png`
 }
 
 function encodeCanvasToPng(img, width, height) {
@@ -228,7 +240,7 @@ export async function compressImageToPng(file, options = {}) {
 
   const maxWidth = options.maxWidth ?? 512
   const maxHeight = options.maxHeight ?? 512
-  const originalName = 'name' in file ? file.name : 'icon.png'
+  const originalName = options.slugHint || ('name' in file ? file.name : 'sa-kitchen-icon.png')
   const pngName = toPngFileName(originalName)
 
   const img = await loadImageElement(file)

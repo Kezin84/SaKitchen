@@ -106,6 +106,16 @@ const router = createRouter({
         }
       },
     },
+    {
+      path: '/gioi-thieu',
+      name: 'about-brand',
+      component: () => import('@/views/BrandInfoPage.vue'),
+    },
+    {
+      path: '/lien-he',
+      name: 'contact-brand',
+      component: () => import('@/views/BrandInfoPage.vue'),
+    },
     { path: '/login', name: 'login', component: Login },
     {
       path: '/bang-tin/:postId?',
@@ -115,6 +125,11 @@ const router = createRouter({
     {
       path: '/blog',
       name: 'blog-list',
+      component: () => import('@/views/BlogList.vue'),
+    },
+    {
+      path: '/blog/danh-muc/:categorySlug',
+      name: 'blog-category',
       component: () => import('@/views/BlogList.vue'),
     },
     {
@@ -232,6 +247,30 @@ router.beforeEach(async (to) => {
   }
 
   return true
+})
+
+let hasTrackedInitialRoute = false
+router.afterEach((to, from) => {
+  if (!hasTrackedInitialRoute) {
+    hasTrackedInitialRoute = true
+    return
+  }
+  if (to.fullPath === from.fullPath) return
+  if (to.path.startsWith('/admin') || to.path.startsWith('/login')) return
+  if (typeof window === 'undefined') return
+  const w = window as Window & { gtag?: (...args: unknown[]) => void }
+  if (typeof w.gtag !== 'function') return
+  setTimeout(() => {
+    try {
+      w.gtag?.('event', 'page_view', {
+        page_path: to.fullPath,
+        page_location: window.location.href,
+        page_title: document.title,
+      })
+    } catch {
+      // ignore analytics errors
+    }
+  }, 60)
 })
 
 export default router

@@ -21,13 +21,19 @@ import {
   buildAutoExcerpt,
   buildBlogJsonLd,
   buildBlogListJsonLd,
+  buildBlogCategoryJsonLd,
+  toRobotsMetaContent,
 } from '../src/utils/blogSeo.js'
 import { stripFeedCaptionToPlainText } from '../src/utils/feedCaption.js'
 import {
   CATALOG_LANGS,
+  DEFAULT_INDEX_ROBOTS,
   ACCEPTED_CATEGORY_PREFIXES,
+  fitSeoTitle,
   isProductPubliclyVisible,
   normalizeDisplayConfigLite,
+  resolveCatalogField,
+  getCatalogItemImages,
   buildCatalogCategoryTreesByLang,
   buildCategoryPathBySlugs,
   buildCategoryAlternatesFromTrees,
@@ -50,6 +56,7 @@ const FIREBASE_RTDB_BASE =
 const BRAND_CACHE_TTL_MS = 60 * 1000
 const BLOG_CACHE_TTL_MS = 60 * 1000
 const CATALOG_CACHE_TTL_MS = 60 * 1000
+const FEED_CACHE_TTL_MS = 60 * 1000
 
 let cachedBrand = null
 let cachedBrandAt = 0
@@ -57,6 +64,8 @@ let cachedBlog = null
 let cachedBlogAt = 0
 let cachedCatalog = null
 let cachedCatalogAt = 0
+let cachedFeed = null
+let cachedFeedAt = 0
 
 function pickFirstRow(rawObj) {
   if (!rawObj || typeof rawObj !== 'object') return null
@@ -204,6 +213,28 @@ async function getLiveCatalogData(env, forceRefresh = false) {
   return resolved
 }
 
+async function getLiveFeedData(env, forceRefresh = false) {
+  const now = Date.now()
+  if (!forceRefresh && cachedFeed && now - cachedFeedAt < FEED_CACHE_TTL_MS) {
+    return cachedFeed
+  }
+
+  const dbBase = String(env?.FIREBASE_DATABASE_URL || FIREBASE_RTDB_BASE).replace(/\/+$/, '')
+  const raw = await fetchJsonWithTimeout(`${dbBase}/feed_posts.json`, 2500)
+  if (raw === null && cachedFeed) return cachedFeed
+
+  const posts = rawObjectToList(raw)
+    .filter((p) => p && p.Active !== false && String(p.ID || '').trim())
+    .sort((a, b) => Number(b.Created_at || 0) - Number(a.Created_at || 0))
+
+  const resolved = { posts, loaded: raw !== null }
+  if (raw !== null) {
+    cachedFeed = resolved
+    cachedFeedAt = now
+  }
+  return resolved
+}
+
 function decodePathSafe(pathStr = '') {
   return String(pathStr || '')
     .split('/')
@@ -317,13 +348,106 @@ function escapeXml(str = '') {
     .replace(/'/g, '&apos;')
 }
 
-function buildDynamicSitemapResponse(blogData, catalogData, origin = 'https://sakitchen.shop') {
+function buildUrlsetXmlResponse(urls = []) {
+  const seenLocs = new Set()
+  const uniqueUrls = []
+  for (const u of urls) {
+    if (!u?.loc || seenLocs.has(u.loc)) continue
+    seenLocs.add(u.loc)
+    uniqueUrls.push(u)
+  }
+
+  const body = uniqueUrls
+    .map((u) => {
+      const altLines =
+        Array.isArray(u.alternates) && u.alternates.length
+          ? '\n' +
+            u.alternates
+              .map(
+                (a) =>
+                  `    <xhtml:link rel="alternate" hreflang="${escapeXml(a.hreflang)}" href="${escapeXml(a.href)}" />`,
+              )
+              .join('\n')
+          : ''
+      const imgLines =
+        Array.isArray(u.images) && u.images.length
+          ? '\n' +
+            u.images
+              .filter((img) => img?.loc && /^https?:\/\//i.test(img.loc))
+              .slice(0, 5)
+              .map(
+                (img) =>
+                  `    <image:image>\n` +
+                  `      <image:loc>${escapeXml(img.loc)}</image:loc>\n` +
+                  (img.title ? `      <image:title>${escapeXml(img.title)}</image:title>\n` : '') +
+                  `    </image:image>`,
+              )
+              .join('\n')
+          : ''
+      return (
+        `  <url>\n` +
+        `    <loc>${escapeXml(u.loc)}</loc>\n` +
+        `    <lastmod>${u.lastmod}</lastmod>\n` +
+        `    <changefreq>${u.changefreq}</changefreq>\n` +
+        `    <priority>${u.priority}</priority>${altLines}${imgLines}\n` +
+        `  </url>`
+      )
+    })
+    .join('\n')
+
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n` +
+    `${body}\n` +
+    `</urlset>\n`
+
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=180, stale-while-revalidate=600',
+    },
+  })
+}
+
+function buildSitemapIndexResponse(origin = 'https://sakitchen.shop') {
+  const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
+  const today = formatXmlDate(Date.now())
+  const subSitemaps = [
+    `${cleanOrigin}/page-sitemap.xml`,
+    `${cleanOrigin}/category-sitemap.xml`,
+    `${cleanOrigin}/product-sitemap.xml`,
+    `${cleanOrigin}/post-sitemap.xml`,
+    `${cleanOrigin}/feed-sitemap.xml`,
+  ]
+  const body = subSitemaps
+    .map(
+      (loc) =>
+        `  <sitemap>\n` +
+        `    <loc>${escapeXml(loc)}</loc>\n` +
+        `    <lastmod>${today}</lastmod>\n` +
+        `  </sitemap>`,
+    )
+    .join('\n')
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+    `${body}\n` +
+    `</sitemapindex>\n`
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=180, stale-while-revalidate=600',
+    },
+  })
+}
+
+function buildPageSitemapResponse(origin = 'https://sakitchen.shop') {
   const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
   const today = formatXmlDate(Date.now())
   const homeAlternates = buildHomeAlternates(cleanOrigin)
-
   const urls = [
-    { loc: `${cleanOrigin}/`, changefreq: 'daily', priority: '1.0', lastmod: today, alternates: homeAlternates },
     ...CATALOG_LANGS.map((lang) => ({
       loc: `${cleanOrigin}/${lang}`,
       changefreq: 'daily',
@@ -331,23 +455,21 @@ function buildDynamicSitemapResponse(blogData, catalogData, origin = 'https://sa
       lastmod: today,
       alternates: homeAlternates,
     })),
+    { loc: `${cleanOrigin}/gioi-thieu`, changefreq: 'monthly', priority: '0.8', lastmod: today },
+    { loc: `${cleanOrigin}/lien-he`, changefreq: 'monthly', priority: '0.8', lastmod: today },
     { loc: `${cleanOrigin}/welcome`, changefreq: 'weekly', priority: '0.7', lastmod: today },
     { loc: `${cleanOrigin}/bang-tin`, changefreq: 'daily', priority: '0.8', lastmod: today },
     { loc: `${cleanOrigin}/blog`, changefreq: 'daily', priority: '0.9', lastmod: today },
   ]
+  return buildUrlsetXmlResponse(urls)
+}
 
-  // Blog posts
-  for (const post of blogData?.posts || []) {
-    if (String(post.Robots || '').toLowerCase().includes('noindex')) continue
-    urls.push({
-      loc: `${cleanOrigin}/blog/${encodeURIComponent(post.Slug)}`,
-      changefreq: 'weekly',
-      priority: '0.8',
-      lastmod: formatXmlDate(post.Updated_at || post.Published_at || post.Created_at),
-    })
-  }
+function buildCategorySitemapResponse(blogData, catalogData, origin = 'https://sakitchen.shop') {
+  const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
+  const today = formatXmlDate(Date.now())
+  const urls = []
 
-  // Categories & Subcategories across all 5 languages (auto-generated from live DB)
+  // Product Categories & Subcategories across all 5 languages
   const items = Array.isArray(catalogData?.items) ? catalogData.items : []
   const displayConfig = catalogData?.displayConfig || null
   if (items.length > 0) {
@@ -385,71 +507,97 @@ function buildDynamicSitemapResponse(blogData, catalogData, origin = 'https://sa
         }
       }
     }
+  }
 
-    // Products across all 5 languages (auto-generated from live DB)
-    for (const item of items) {
-      const alternates = buildProductAlternates(item, cleanOrigin)
-      const lastmod = formatXmlDate(item.Updated_at || item.Top_at || Date.now())
-      for (const lang of CATALOG_LANGS) {
-        urls.push({
-          loc: buildProductUrl(item, lang, cleanOrigin),
-          changefreq: 'weekly',
-          priority: lang === 'vi' ? '0.8' : '0.7',
-          lastmod,
-          alternates,
-        })
-      }
+  // Blog Silo Categories (/blog/danh-muc/:slug)
+  const usedBlogCatSlugs = new Set()
+  for (const post of blogData?.posts || []) {
+    if (String(post.Robots || '').toLowerCase().includes('noindex')) continue
+    if (post.Category_Slug) usedBlogCatSlugs.add(post.Category_Slug)
+  }
+  for (const catSlug of usedBlogCatSlugs) {
+    urls.push({
+      loc: `${cleanOrigin}/blog/danh-muc/${encodeURIComponent(catSlug)}`,
+      changefreq: 'weekly',
+      priority: '0.8',
+      lastmod: today,
+    })
+  }
+
+  return buildUrlsetXmlResponse(urls)
+}
+
+function buildProductSitemapResponse(catalogData, origin = 'https://sakitchen.shop') {
+  const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
+  const items = Array.isArray(catalogData?.items) ? catalogData.items : []
+  const urls = []
+
+  for (const item of items) {
+    const alternates = buildProductAlternates(item, cleanOrigin)
+    const lastmod = formatXmlDate(item.Updated_at || item.Top_at || Date.now())
+    const itemImgs = getCatalogItemImages(item).slice(0, 3)
+    for (const lang of CATALOG_LANGS) {
+      const dishTitle = resolveCatalogField(item, 'Ten_hang', lang) || String(item.Ma_hang || '')
+      urls.push({
+        loc: buildProductUrl(item, lang, cleanOrigin),
+        changefreq: 'weekly',
+        priority: lang === 'vi' ? '0.8' : '0.7',
+        lastmod,
+        alternates,
+        images: itemImgs.map((loc) => ({ loc, title: dishTitle })),
+      })
     }
   }
 
-  const seenLocs = new Set()
-  const uniqueUrls = []
-  for (const u of urls) {
-    if (!u.loc || seenLocs.has(u.loc)) continue
-    seenLocs.add(u.loc)
-    uniqueUrls.push(u)
-  }
+  return buildUrlsetXmlResponse(urls)
+}
 
-  const body = uniqueUrls
-    .map((u) => {
-      const altLines =
-        Array.isArray(u.alternates) && u.alternates.length
-          ? '\n' +
-            u.alternates
-              .map(
-                (a) =>
-                  `    <xhtml:link rel="alternate" hreflang="${escapeXml(a.hreflang)}" href="${escapeXml(a.href)}" />`,
-              )
-              .join('\n')
-          : ''
-      return (
-        `  <url>\n` +
-        `    <loc>${escapeXml(u.loc)}</loc>\n` +
-        `    <lastmod>${u.lastmod}</lastmod>\n` +
-        `    <changefreq>${u.changefreq}</changefreq>\n` +
-        `    <priority>${u.priority}</priority>${altLines}\n` +
-        `  </url>`
-      )
+function buildPostSitemapResponse(blogData, origin = 'https://sakitchen.shop') {
+  const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
+  const urls = []
+  for (const post of blogData?.posts || []) {
+    if (String(post.Robots || '').toLowerCase().includes('noindex')) continue
+    urls.push({
+      loc: `${cleanOrigin}/blog/${encodeURIComponent(post.Slug)}`,
+      changefreq: 'weekly',
+      priority: '0.8',
+      lastmod: formatXmlDate(post.Updated_at || post.Published_at || post.Created_at),
+      images: post.Featured_Image ? [{ loc: post.Featured_Image, title: post.Featured_Alt || post.Title }] : [],
     })
-    .join('\n')
+  }
+  return buildUrlsetXmlResponse(urls)
+}
 
-  const xml =
-    `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n` +
-    `${body}\n` +
-    `</urlset>\n`
-
-  return new Response(xml, {
-    status: 200,
-    headers: {
-      'Content-Type': 'application/xml; charset=utf-8',
-      'Cache-Control': 'public, max-age=180, stale-while-revalidate=600',
-    },
-  })
+function buildFeedSitemapResponse(feedData, origin = 'https://sakitchen.shop') {
+  const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
+  const today = formatXmlDate(Date.now())
+  const urls = [{ loc: `${cleanOrigin}/bang-tin`, changefreq: 'daily', priority: '0.8', lastmod: today }]
+  for (const item of (feedData?.posts || []).slice(0, 200)) {
+    const id = String(item.ID || '').trim()
+    if (!id) continue
+    const snippet = stripFeedCaptionToPlainText(item.Content).replace(/\s+/g, ' ').trim().slice(0, 80)
+    const imgs = Array.isArray(item.Images)
+      ? item.Images.filter((u) => /^https?:\/\//i.test(String(u || '').trim())).slice(0, 3)
+      : []
+    urls.push({
+      loc: `${cleanOrigin}/bang-tin/${encodeURIComponent(id)}`,
+      changefreq: 'weekly',
+      priority: '0.65',
+      lastmod: formatXmlDate(item.Updated_at || item.Created_at || Date.now()),
+      images: imgs.map((loc) => ({ loc, title: snippet || 'SA KITCHEN' })),
+    })
+  }
+  return buildUrlsetXmlResponse(urls)
 }
 
 function buildNoscriptBlogListHtml(brand, blogData, origin) {
   const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
+  const catNav = (blogData?.categories || [])
+    .map(
+      (c) =>
+        `<a href="${escapeHtml(`${cleanOrigin}/blog/danh-muc/${encodeURIComponent(c.Slug)}`)}">${escapeHtml(c.Name)}</a>`,
+    )
+    .join(' | ')
   const itemsHtml = (blogData?.posts || [])
     .slice(0, 50)
     .map((p) => {
@@ -464,6 +612,30 @@ function buildNoscriptBlogListHtml(brand, blogData, origin) {
     `<main>` +
     `<h1>Blog &amp; Cẩm Nang Ẩm Thực - ${escapeHtml(brand.siteName)}</h1>` +
     `<p><a href="${escapeHtml(cleanOrigin)}/vi">Xem thực đơn đặt món 24/24</a></p>` +
+    (catNav ? `<nav aria-label="Chuyên mục Blog">${catNav}</nav>` : '') +
+    `<ul>${itemsHtml}</ul>` +
+    `</main>` +
+    `</noscript>`
+  )
+}
+
+function buildNoscriptBlogCategoryHtml(category, posts, brand, origin) {
+  const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
+  const itemsHtml = (posts || [])
+    .slice(0, 50)
+    .map((p) => {
+      const href = `${cleanOrigin}/blog/${encodeURIComponent(p.Slug)}`
+      const desc = p.Excerpt || p.SEO_Description || buildAutoExcerpt(p.Content_HTML, 140)
+      return `<li><a href="${escapeHtml(href)}"><strong>${escapeHtml(p.Title)}</strong></a>${desc ? `<p>${escapeHtml(desc)}</p>` : ''}</li>`
+    })
+    .join('')
+
+  return (
+    `<noscript id="sa-ssr-blog-category">` +
+    `<main>` +
+    `<nav><a href="${escapeHtml(`${cleanOrigin}/vi`)}">${escapeHtml(brand.siteName)}</a> / <a href="${escapeHtml(`${cleanOrigin}/blog`)}">Blog</a> / <span>${escapeHtml(category.Name)}</span></nav>` +
+    `<h1>${escapeHtml(category.Name)} — Blog ${escapeHtml(brand.siteName)}</h1>` +
+    (category.Description ? `<p>${escapeHtml(category.Description)}</p>` : '') +
     `<ul>${itemsHtml}</ul>` +
     `</main>` +
     `</noscript>`
@@ -481,11 +653,32 @@ function buildNoscriptBlogPostHtml(post, brand, origin) {
           .map((item) => `<li><a href="#${escapeHtml(item.id)}">${escapeHtml(item.number)}. ${escapeHtml(item.text)}</a></li>`)
           .join('')}</ol></nav>`
       : ''
+  const faqHtml =
+    Array.isArray(post.FAQ_Items) && post.FAQ_Items.length > 0
+      ? `<section><h2>Câu hỏi thường gặp</h2>${post.FAQ_Items.map(
+          (f) => `<article><h3>${escapeHtml(f.q)}</h3><p>${escapeHtml(f.a)}</p></article>`,
+        ).join('')}</section>`
+      : ''
+  const refsHtml =
+    Array.isArray(post.referencesList) && post.referencesList.length > 0
+      ? `<section><h2>Nguồn tham khảo</h2><ol>${post.referencesList
+          .map((r) =>
+            r.url
+              ? `<li><a href="${escapeHtml(r.url)}">${escapeHtml(r.label)}</a></li>`
+              : `<li>${escapeHtml(r.label)}</li>`,
+          )
+          .join('')}</ol></section>`
+      : ''
+  const authorHtml = `<section><h2>Tác giả: ${escapeHtml(post.Author || brand.siteName)}</h2>${post.Author_Role ? `<p>${escapeHtml(post.Author_Role)}</p>` : ''}${post.Author_Bio ? `<p>${escapeHtml(post.Author_Bio)}</p>` : ''}</section>`
 
   return (
     `<noscript id="sa-ssr-blog-post">` +
     `<article>` +
-    `<nav><a href="${escapeHtml(cleanOrigin)}/">${escapeHtml(brand.siteName)}</a> / <a href="${escapeHtml(cleanOrigin)}/blog">Blog</a></nav>` +
+    `<nav><a href="${escapeHtml(cleanOrigin)}/vi">${escapeHtml(brand.siteName)}</a> / <a href="${escapeHtml(cleanOrigin)}/blog">Blog</a>` +
+    (post.Category_Slug && post.Category_Name
+      ? ` / <a href="${escapeHtml(`${cleanOrigin}/blog/danh-muc/${encodeURIComponent(post.Category_Slug)}`)}">${escapeHtml(post.Category_Name)}</a>`
+      : '') +
+    `</nav>` +
     `<h1>${escapeHtml(post.Title)}</h1>` +
     (post.Excerpt ? `<p>${escapeHtml(post.Excerpt)}</p>` : '') +
     (post.Featured_Image
@@ -493,6 +686,9 @@ function buildNoscriptBlogPostHtml(post, brand, origin) {
       : '') +
     tocHtml +
     `<div>${html}</div>` +
+    faqHtml +
+    refsHtml +
+    authorHtml +
     `</article>` +
     `</noscript>`
   )
@@ -535,8 +731,8 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
   const seoTitle = seoOverride?.title || brand.seoTitle
   const seoDescription = seoOverride?.description || brand.seoDescription
   const seoKeywords = seoOverride?.keywords || brand.seoKeywords
-  const seoRobots = seoOverride?.robots || 'index, follow'
-  const canonicalUrl = seoOverride?.canonical || `${origin}/`
+  const seoRobots = seoOverride?.robots || DEFAULT_INDEX_ROBOTS
+  const canonicalUrl = seoOverride?.canonical || `${origin}/vi`
   const ogType = seoOverride?.ogType || 'restaurant'
   const shareUrl = seoOverride?.image || defaultShareUrl
   const jsonLdObj = seoOverride?.jsonLd || buildSeoJsonLdGraph(brand, origin)
@@ -749,14 +945,37 @@ export default {
       })
     }
 
-    // Dynamic XML Sitemap (Storefront 5 langs + All Categories + All Products + Published Blog Posts)
-    if (pathname === '/sitemap.xml') {
+    // Dynamic XML Sitemap Index & Sub-sitemaps (with hreflang & <image:image>)
+    if (pathname === '/sitemap_index.xml' || pathname === '/sitemap.xml') {
+      return buildSitemapIndexResponse(url.origin)
+    }
+
+    if (pathname === '/page-sitemap.xml') {
+      return buildPageSitemapResponse(url.origin)
+    }
+
+    if (pathname === '/category-sitemap.xml') {
       const forceRefresh = url.searchParams.has('refresh')
       const [blogData, catalogData] = await Promise.all([
         getLiveBlogData(env, forceRefresh),
         getLiveCatalogData(env, forceRefresh),
       ])
-      return buildDynamicSitemapResponse(blogData, catalogData, url.origin)
+      return buildCategorySitemapResponse(blogData, catalogData, url.origin)
+    }
+
+    if (pathname === '/product-sitemap.xml') {
+      const catalogData = await getLiveCatalogData(env, url.searchParams.has('refresh'))
+      return buildProductSitemapResponse(catalogData, url.origin)
+    }
+
+    if (pathname === '/post-sitemap.xml') {
+      const blogData = await getLiveBlogData(env, url.searchParams.has('refresh'))
+      return buildPostSitemapResponse(blogData, url.origin)
+    }
+
+    if (pathname === '/feed-sitemap.xml') {
+      const feedData = await getLiveFeedData(env, url.searchParams.has('refresh'))
+      return buildFeedSitemapResponse(feedData, url.origin)
     }
 
     // Dynamic PWA Manifest & Brand Icons
@@ -805,7 +1024,169 @@ export default {
       const assetRes = await env.ASSETS.fetch(request)
       const contentType = String(assetRes.headers.get('Content-Type') || '')
       if (request.method === 'GET' && contentType.includes('text/html')) {
-        // NewsFeed (/bang-tin & /bang-tin/:postId) SSR OpenGraph SEO
+        // About (/gioi-thieu) & Contact (/lien-he) Entity Pages SSR SEO (NAP + LocalBusiness + FAQPage)
+        if (pathname === '/gioi-thieu' || pathname === '/lien-he') {
+          const brand = await getLiveBrandConfig(env)
+          const isContact = pathname === '/lien-he'
+          const pageCanonical = `${url.origin}${pathname}`
+          const pageTitle = isContact
+            ? fitSeoTitle(
+                [`Liên Hệ ${brand.siteName} Chính Chủ 24/24 Tại Manila`, `Liên Hệ ${brand.siteName} Manila`],
+                `Liên Hệ ${brand.siteName}`,
+                '',
+                60,
+              )
+            : fitSeoTitle(
+                [`Giới Thiệu ${brand.siteName} - Bếp Ẩm Thực Việt 24/24`, `Giới Thiệu ${brand.siteName}`],
+                `Giới Thiệu ${brand.siteName}`,
+                '',
+                60,
+              )
+          const pageDesc = isContact
+            ? `Thông tin liên hệ chính chủ ${brand.siteName} tại Manila, Pasay, Makati: đặt món 24/24, địa chỉ, hotline, Telegram @sakitchen7777 và xác minh uy tín.`
+            : `Tìm hiểu về ${brand.siteName} (SA Bếp) — hệ thống bếp ẩm thực Việt Nam trực tuyến 24/24 tại Metro Manila với 260+ món Việt, menu 5 ngôn ngữ & đi chợ hộ.`
+          const entityFaqs = isContact
+            ? [
+                {
+                  q: `Làm sao đặt món nhanh nhất tại ${brand.siteName}?`,
+                  a: `Đặt trực tiếp trên sakitchen.shop (5 ngôn ngữ, đặt đơn nhóm) hoặc nhắn Telegram chính chủ @sakitchen7777 để được xác nhận ngay 24/24.`,
+                },
+                {
+                  q: `${brand.siteName} giao đồ ăn ở những khu vực nào tại Manila?`,
+                  a: `Giao nhanh 24/24 tại Pasay, Makati, Malate, BGC, Parañaque và toàn Metro Manila; freeship Pasay & Makati cho đơn từ 2.700P.`,
+                },
+              ]
+            : [
+                {
+                  q: `${brand.siteName} phục vụ những món ăn và dịch vụ nào?`,
+                  a: `Hơn 260 món Việt chuẩn vị: cơm văn phòng từ 280P, bún, phở, cháo đêm, lẩu Việt, hải sản, món nhậu, đồ tần thuốc bắc và đi chợ hộ 24/24.`,
+                },
+                {
+                  q: `Website ${brand.siteName} hỗ trợ những ngôn ngữ nào?`,
+                  a: `Hỗ trợ đủ 5 ngôn ngữ: Tiếng Việt, English, 中文, Filipino và 한국어.`,
+                },
+              ]
+          const baseGraph = buildSeoJsonLdGraph(brand, url.origin)
+          const entityJsonLd = {
+            '@context': 'https://schema.org',
+            '@graph': [
+              ...(baseGraph['@graph'] || []),
+              {
+                '@type': isContact ? 'ContactPage' : 'AboutPage',
+                '@id': `${pageCanonical}#webpage`,
+                url: pageCanonical,
+                name: pageTitle,
+                description: pageDesc,
+                inLanguage: 'vi',
+                isPartOf: { '@id': `${url.origin}/#website` },
+                about: { '@id': `${url.origin}/#restaurant` },
+              },
+              {
+                '@type': 'BreadcrumbList',
+                '@id': `${pageCanonical}#breadcrumb`,
+                itemListElement: [
+                  { '@type': 'ListItem', position: 1, name: brand.siteName, item: `${url.origin}/vi` },
+                  { '@type': 'ListItem', position: 2, name: isContact ? 'Liên hệ' : 'Giới thiệu', item: pageCanonical },
+                ],
+              },
+              {
+                '@type': 'FAQPage',
+                '@id': `${pageCanonical}#faq`,
+                mainEntity: entityFaqs.map((f) => ({
+                  '@type': 'Question',
+                  name: f.q,
+                  acceptedAnswer: { '@type': 'Answer', text: f.a },
+                })),
+              },
+            ],
+          }
+          const entityNoscript =
+            `<noscript id="sa-ssr-entity"><main>` +
+            `<nav><a href="${escapeHtml(`${url.origin}/vi`)}">${escapeHtml(brand.siteName)}</a> / <span>${isContact ? 'Liên hệ' : 'Giới thiệu'}</span></nav>` +
+            `<h1>${escapeHtml(pageTitle)}</h1>` +
+            `<p>${escapeHtml(pageDesc)}</p>` +
+            `<p><strong>Địa chỉ:</strong> ${escapeHtml(brand.shopAddress || 'Manila · Pasay · Makati, Philippines')}${brand.shopPhone ? ` · <strong>Hotline:</strong> ${escapeHtml(brand.shopPhone)}` : ''}</p>` +
+            `<p><a href="${escapeHtml(`${url.origin}/vi`)}">Thực đơn 260+ món</a> | <a href="${escapeHtml(`${url.origin}/blog`)}">Blog</a> | <a href="${escapeHtml(`${url.origin}${isContact ? '/gioi-thieu' : '/lien-he'}`)}">${isContact ? 'Giới thiệu' : 'Liên hệ'}</a></p>` +
+            `</main></noscript>`
+
+          return rewritePageHtml(assetRes, brand, url.origin, {
+            lang: 'vi',
+            ogLocale: 'vi_VN',
+            title: pageTitle,
+            description: pageDesc,
+            canonical: pageCanonical,
+            ogType: 'website',
+            jsonLd: entityJsonLd,
+            noscriptHtml: entityNoscript,
+          })
+        }
+
+        // Welcome Landing Page (/welcome) dedicated SSR SEO (avoid duplicate Title/Meta with homepage)
+        if (pathname === '/welcome') {
+          const brand = await getLiveBrandConfig(env)
+          const welcomeTitle = fitSeoTitle(
+            [
+              `Giới Thiệu ${brand.siteName} - Ẩm Thực Việt 24/24 Manila`,
+              `Giới Thiệu ${brand.siteName} - Ẩm Thực Việt Manila`,
+            ],
+            `Giới Thiệu ${brand.siteName}`,
+            '',
+            60,
+          )
+          const welcomeDesc = `Khám phá ${brand.siteName} tại Manila, Philippines: thực đơn 260+ món Việt, cơm văn phòng, lẩu, món nhậu & đi chợ hộ giao nhanh 24/24, freeship từ 2700P.`
+          const welcomeCanonical = `${url.origin}/welcome`
+          const welcomeJsonLd = {
+            '@context': 'https://schema.org',
+            '@graph': [
+              {
+                '@type': 'WebPage',
+                '@id': `${welcomeCanonical}#webpage`,
+                url: welcomeCanonical,
+                name: welcomeTitle,
+                description: welcomeDesc,
+                inLanguage: 'vi',
+                isPartOf: { '@id': `${url.origin}/#website` },
+                about: { '@id': `${url.origin}/#restaurant` },
+              },
+              {
+                '@type': 'BreadcrumbList',
+                '@id': `${welcomeCanonical}#breadcrumb`,
+                itemListElement: [
+                  {
+                    '@type': 'ListItem',
+                    position: 1,
+                    name: brand.siteName,
+                    item: `${url.origin}/vi`,
+                  },
+                  {
+                    '@type': 'ListItem',
+                    position: 2,
+                    name: 'Giới thiệu',
+                    item: welcomeCanonical,
+                  },
+                ],
+              },
+            ],
+          }
+          const welcomeNoscript =
+            `<noscript id="sa-ssr-welcome"><main>` +
+            `<h1>${escapeHtml(brand.siteName)} — Cơm Văn Phòng · Món Nhậu · Tạp Hóa · Đi Chợ Hộ</h1>` +
+            `<p>${escapeHtml(welcomeDesc)}</p>` +
+            `<p><a href="${escapeHtml(`${url.origin}/vi`)}">Xem thực đơn &amp; đặt món 24/24</a> | <a href="${escapeHtml(`${url.origin}/blog`)}">Blog ẩm thực</a></p>` +
+            `</main></noscript>`
+          return rewritePageHtml(assetRes, brand, url.origin, {
+            lang: 'vi',
+            ogLocale: 'vi_VN',
+            title: welcomeTitle,
+            description: welcomeDesc,
+            canonical: welcomeCanonical,
+            ogType: 'website',
+            jsonLd: welcomeJsonLd,
+            noscriptHtml: welcomeNoscript,
+          })
+        }
+
+        // NewsFeed (/bang-tin & /bang-tin/:postId) SSR OpenGraph + JSON-LD + Noscript SEO
         if (pathname === '/bang-tin' || pathname.startsWith('/bang-tin/')) {
           const rawPostId = pathname.startsWith('/bang-tin/')
             ? decodeURIComponent(pathname.slice('/bang-tin/'.length)).split('/')[0].trim()
@@ -818,31 +1199,119 @@ export default {
             const feedItem = await fetchJsonWithTimeout(`${dbBase}/feed_posts/${encodeURIComponent(safeKey)}.json`, 2000)
             if (feedItem && typeof feedItem === 'object' && feedItem.Active !== false) {
               const snippet = stripFeedCaptionToPlainText(feedItem.Content).replace(/\s+/g, ' ').trim()
-              const ogTitle = snippet
-                ? `${snippet.slice(0, 68)}${snippet.length > 68 ? '...' : ''} - ${brand.siteName}`
-                : `Bảng tin & Feedback - ${brand.siteName}`
-              const ogDesc = snippet ? snippet.slice(0, 180) : `Hình ảnh thực tế và phản hồi khách hàng tại ${brand.siteName}.`
+              const ogTitle = fitSeoTitle(
+                [
+                  snippet ? `${snippet} - ${brand.siteName}` : '',
+                  `Bảng tin & Feedback - ${brand.siteName}`,
+                ],
+                snippet || 'Bảng tin & Feedback',
+                ` - ${brand.siteName}`,
+                60,
+              )
+              const ogDesc = snippet
+                ? snippet.slice(0, 160)
+                : `Hình ảnh thực tế và phản hồi khách hàng tại ${brand.siteName}.`
               const firstImg = Array.isArray(feedItem.Images) && feedItem.Images[0] ? String(feedItem.Images[0]).trim() : ''
+              const feedCanonical = `${url.origin}/bang-tin/${encodeURIComponent(rawPostId)}`
+              const feedPostJsonLd = {
+                '@context': 'https://schema.org',
+                '@graph': [
+                  {
+                    '@type': 'SocialMediaPosting',
+                    '@id': `${feedCanonical}#post`,
+                    url: feedCanonical,
+                    headline: ogTitle,
+                    articleBody: snippet || ogDesc,
+                    ...(firstImg ? { image: [firstImg] } : {}),
+                    datePublished: new Date(feedItem.Created_at || Date.now()).toISOString(),
+                    inLanguage: 'vi',
+                    author: { '@type': 'Organization', name: brand.siteName, url: `${url.origin}/` },
+                  },
+                  {
+                    '@type': 'BreadcrumbList',
+                    '@id': `${feedCanonical}#breadcrumb`,
+                    itemListElement: [
+                      { '@type': 'ListItem', position: 1, name: brand.siteName, item: `${url.origin}/vi` },
+                      { '@type': 'ListItem', position: 2, name: 'Bảng tin', item: `${url.origin}/bang-tin` },
+                      { '@type': 'ListItem', position: 3, name: ogTitle, item: feedCanonical },
+                    ],
+                  },
+                ],
+              }
+              const feedPostNoscript =
+                `<noscript id="sa-ssr-feed-post"><article>` +
+                `<nav><a href="${escapeHtml(`${url.origin}/vi`)}">${escapeHtml(brand.siteName)}</a> / <a href="${escapeHtml(`${url.origin}/bang-tin`)}">Bảng tin</a></nav>` +
+                `<h1>${escapeHtml(ogTitle)}</h1>` +
+                (firstImg ? `<img src="${escapeHtml(firstImg)}" alt="${escapeHtml(ogTitle)}" />` : '') +
+                `<p>${escapeHtml(snippet || ogDesc)}</p>` +
+                `</article></noscript>`
               return rewritePageHtml(assetRes, brand, url.origin, {
+                lang: 'vi',
+                ogLocale: 'vi_VN',
                 title: ogTitle,
                 description: ogDesc,
-                canonical: `${url.origin}/bang-tin/${encodeURIComponent(rawPostId)}`,
+                canonical: feedCanonical,
                 ogType: 'article',
                 image: firstImg ? toShareImageAssetUrl(firstImg) : '',
+                jsonLd: feedPostJsonLd,
+                noscriptHtml: feedPostNoscript,
               })
             }
           }
 
+          const feedListTitle = `Bảng Tin & Nhật Ký Bếp - ${brand.siteName}`
+          const feedListDesc = `Hình ảnh món ăn thực tế mỗi ngày, ưu đãi mới và phản hồi từ khách hàng đã đặt món 24/24 tại ${brand.siteName} Manila.`
+          const feedListCanonical = `${url.origin}/bang-tin`
+          const feedListJsonLd = {
+            '@context': 'https://schema.org',
+            '@graph': [
+              {
+                '@type': 'CollectionPage',
+                '@id': `${feedListCanonical}#collection`,
+                url: feedListCanonical,
+                name: feedListTitle,
+                description: feedListDesc,
+                inLanguage: 'vi',
+                isPartOf: { '@id': `${url.origin}/#website` },
+              },
+              {
+                '@type': 'BreadcrumbList',
+                '@id': `${feedListCanonical}#breadcrumb`,
+                itemListElement: [
+                  { '@type': 'ListItem', position: 1, name: brand.siteName, item: `${url.origin}/vi` },
+                  { '@type': 'ListItem', position: 2, name: 'Bảng tin', item: feedListCanonical },
+                ],
+              },
+            ],
+          }
+          const feedListNoscript =
+            `<noscript id="sa-ssr-feed-list"><main>` +
+            `<h1>${escapeHtml(feedListTitle)}</h1>` +
+            `<p>${escapeHtml(feedListDesc)}</p>` +
+            `<p><a href="${escapeHtml(`${url.origin}/vi`)}">Xem thực đơn đặt món 24/24</a> | <a href="${escapeHtml(`${url.origin}/blog`)}">Blog ẩm thực</a></p>` +
+            `</main></noscript>`
+
           return rewritePageHtml(assetRes, brand, url.origin, {
-            title: `Bảng tin & Nhật ký Bếp - ${brand.siteName}`,
-            description: `Hình ảnh món ăn thực tế mỗi ngày và phản hồi từ khách hàng đã đặt món tại ${brand.siteName}.`,
-            canonical: `${url.origin}/bang-tin`,
+            lang: 'vi',
+            ogLocale: 'vi_VN',
+            title: feedListTitle,
+            description: feedListDesc,
+            canonical: feedListCanonical,
             ogType: 'website',
+            jsonLd: feedListJsonLd,
+            noscriptHtml: feedListNoscript,
           })
         }
 
-        // Blog List SSR SEO
+        // Blog List SSR SEO (+ 301 redirect legacy /blog?cat=slug -> clean Silo /blog/danh-muc/slug)
         if (pathname === '/blog') {
+          const legacyCat = String(url.searchParams.get('cat') || '').trim()
+          if (legacyCat) {
+            return Response.redirect(
+              `${url.origin}/blog/danh-muc/${encodeURIComponent(legacyCat)}`,
+              301,
+            )
+          }
           const [brand, blogData] = await Promise.all([
             getLiveBrandConfig(env),
             getLiveBlogData(env),
@@ -854,6 +1323,62 @@ export default {
             ogType: 'website',
             jsonLd: buildBlogListJsonLd(brand, url.origin),
             noscriptHtml: buildNoscriptBlogListHtml(brand, blogData, url.origin),
+          })
+        }
+
+        // Blog Category Silo SSR SEO (/blog/danh-muc/:categorySlug)
+        if (pathname.startsWith('/blog/danh-muc/')) {
+          const rawCatSlug = decodeURIComponent(pathname.slice('/blog/danh-muc/'.length))
+            .split('/')[0]
+            .trim()
+          const [brand, blogData] = await Promise.all([
+            getLiveBrandConfig(env),
+            getLiveBlogData(env),
+          ])
+          const catPosts = (blogData.posts || []).filter((p) => p.Category_Slug === rawCatSlug)
+          const matchedCat =
+            (blogData.categories || []).find((c) => c.Slug === rawCatSlug) ||
+            (catPosts.length > 0
+              ? {
+                  Name: catPosts[0].Category_Name || rawCatSlug,
+                  Slug: rawCatSlug,
+                  Description: '',
+                }
+              : null)
+
+          if (matchedCat) {
+            const catTitle = fitSeoTitle(
+              [`${matchedCat.Name} - Blog ${brand.siteName}`, `${matchedCat.Name} - ${brand.siteName}`],
+              matchedCat.Name,
+              ` - ${brand.siteName}`,
+              60,
+            )
+            const catDesc =
+              matchedCat.Description ||
+              `Tổng hợp bài viết chuyên mục ${matchedCat.Name} tại ${brand.siteName} Manila, Philippines.`
+            const catCanonical = `${url.origin}/blog/danh-muc/${encodeURIComponent(matchedCat.Slug)}`
+            return rewritePageHtml(assetRes, brand, url.origin, {
+              lang: 'vi',
+              ogLocale: 'vi_VN',
+              title: catTitle,
+              description: catDesc,
+              canonical: catCanonical,
+              ogType: 'website',
+              jsonLd: buildBlogCategoryJsonLd(matchedCat, catPosts, brand, url.origin),
+              noscriptHtml: buildNoscriptBlogCategoryHtml(matchedCat, catPosts, brand, url.origin),
+            })
+          }
+
+          const notFoundRes = new Response(assetRes.body, {
+            status: 404,
+            headers: assetRes.headers,
+          })
+          return rewritePageHtml(notFoundRes, brand, url.origin, {
+            title: `Không tìm thấy chuyên mục - ${brand.siteName}`,
+            description: `Chuyên mục bài viết không tồn tại trên ${brand.siteName}.`,
+            robots: 'noindex, nofollow',
+            canonical: `${url.origin}/blog`,
+            ogType: 'website',
           })
         }
 
@@ -879,7 +1404,7 @@ export default {
               title: postTitle,
               description: postDesc,
               keywords: postKeywords,
-              robots: post.Robots || 'index, follow',
+              robots: toRobotsMetaContent(post.Robots),
               canonical: postCanonical,
               ogType: 'article',
               image: post.Featured_Image ? toShareImageAssetUrl(post.Featured_Image) : '',

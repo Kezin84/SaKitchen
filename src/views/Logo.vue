@@ -14,6 +14,9 @@ const savedState = ref({
   shortName: '',
   shopAddress: '',
   mapUrl: '',
+  shopPhone: '',
+  shopEmail: '',
+  sameAsExtra: '',
   logoUrl: '',
   faviconUrl: '',
   mobileIconUrl: '',
@@ -30,6 +33,9 @@ const nameInput = ref('')
 const shortNameInput = ref('')
 const shopAddressInput = ref('')
 const mapUrlInput = ref('')
+const shopPhoneInput = ref('')
+const shopEmailInput = ref('')
+const sameAsExtraInput = ref('')
 const seoTitleInput = ref('')
 const seoDescInput = ref('')
 const seoH1Input = ref('')
@@ -118,6 +124,9 @@ function resetDraft() {
   shortNameInput.value = savedState.value.shortName
   shopAddressInput.value = savedState.value.shopAddress
   mapUrlInput.value = savedState.value.mapUrl
+  shopPhoneInput.value = savedState.value.shopPhone
+  shopEmailInput.value = savedState.value.shopEmail
+  sameAsExtraInput.value = savedState.value.sameAsExtra
   seoTitleInput.value = savedState.value.seoTitle
   seoDescInput.value = savedState.value.seoDescription
   seoH1Input.value = savedState.value.seoH1
@@ -221,6 +230,9 @@ const hasChanges = computed(() => {
     shortNameInput.value.trim() !== savedState.value.shortName ||
     shopAddressInput.value.trim() !== savedState.value.shopAddress ||
     mapUrlInput.value.trim() !== savedState.value.mapUrl ||
+    shopPhoneInput.value.trim() !== savedState.value.shopPhone ||
+    shopEmailInput.value.trim() !== savedState.value.shopEmail ||
+    sameAsExtraInput.value.trim() !== savedState.value.sameAsExtra ||
     seoTitleInput.value.trim() !== savedState.value.seoTitle ||
     seoDescInput.value.trim() !== savedState.value.seoDescription ||
     seoH1Input.value.trim() !== savedState.value.seoH1 ||
@@ -253,6 +265,9 @@ async function loadData() {
           ? String(row.Shop_Address).trim()
           : DEFAULT_SEO_CONFIG.shopAddress,
       mapUrl: String(row?.Map_URL || '').trim(),
+      shopPhone: String(row?.Shop_Phone || '').trim(),
+      shopEmail: String(row?.Shop_Email || '').trim(),
+      sameAsExtra: String(row?.SameAs_Extra || '').trim(),
       logoUrl: String(row?.URL || '').trim(),
       faviconUrl: String(row?.Favicon_URL || '').trim(),
       mobileIconUrl: String(row?.Mobile_Icon_URL || '').trim(),
@@ -345,6 +360,9 @@ async function saveAll() {
         Short_Name: shortNameInput.value.trim(),
         Shop_Address: shopAddressInput.value.trim(),
         Map_URL: mapUrlInput.value.trim(),
+        Shop_Phone: shopPhoneInput.value.trim(),
+        Shop_Email: shopEmailInput.value.trim(),
+        SameAs_Extra: sameAsExtraInput.value.trim(),
         Favicon_URL: faviconUrl,
         Mobile_Icon_URL: mobileIconUrl,
         Share_Image_URL: shareImageUrl,
@@ -509,7 +527,7 @@ onUnmounted(() => {
             </div>
 
             <div class="form-group no-margin">
-              <label class="form-label" for="brand-map-url">Link Google Maps (không bắt buộc)</label>
+              <label class="form-label" for="brand-map-url">Link Google Maps (Local SEO / NAP)</label>
               <input
                 id="brand-map-url"
                 v-model="mapUrlInput"
@@ -519,6 +537,42 @@ onUnmounted(() => {
                 maxlength="300"
               />
             </div>
+
+            <div class="form-group no-margin">
+              <label class="form-label" for="brand-shop-phone">Số điện thoại / Hotline (NAP Phone)</label>
+              <input
+                id="brand-shop-phone"
+                v-model="shopPhoneInput"
+                type="tel"
+                class="form-input"
+                placeholder="VD: +63 9xx xxx xxxx hoặc +84 ..."
+                maxlength="60"
+              />
+            </div>
+
+            <div class="form-group no-margin">
+              <label class="form-label" for="brand-shop-email">Email liên hệ chính thức (Entity Schema)</label>
+              <input
+                id="brand-shop-email"
+                v-model="shopEmailInput"
+                type="email"
+                class="form-input"
+                placeholder="VD: contact@sakitchen.shop"
+                maxlength="120"
+              />
+            </div>
+          </div>
+
+          <div class="form-group no-margin" style="margin-top: 14px;">
+            <label class="form-label" for="brand-same-as">Liên kết Entity bổ sung — Google Business, YouTube, Pinterest, X, Google Sites (mỗi link 1 dòng)</label>
+            <textarea
+              id="brand-same-as"
+              v-model="sameAsExtraInput"
+              rows="2"
+              class="form-input form-textarea"
+              placeholder="https://g.page/r/...&#10;https://www.youtube.com/@sakitchen..."
+              maxlength="1200"
+            ></textarea>
           </div>
         </div>
       </div>

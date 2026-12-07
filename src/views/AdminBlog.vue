@@ -59,6 +59,11 @@ function createEmptyForm() {
     Featured_Alt: '',
     Status: 'draft',
     Author: brand.value.siteName || 'SA KITCHEN',
+    Author_Role: '',
+    Author_Bio: '',
+    Author_Avatar: '',
+    FAQ_Items: [],
+    References: '',
     Focus_Keyword: '',
     SEO_Title: '',
     SEO_Description: '',
@@ -96,6 +101,11 @@ function snapshotFormState(f) {
     Featured_Alt: f.Featured_Alt,
     Status: f.Status,
     Author: f.Author,
+    Author_Role: f.Author_Role,
+    Author_Bio: f.Author_Bio,
+    Author_Avatar: f.Author_Avatar,
+    FAQ_Items: Array.isArray(f.FAQ_Items) ? f.FAQ_Items : [],
+    References: f.References,
     Focus_Keyword: f.Focus_Keyword,
     SEO_Title: f.SEO_Title,
     SEO_Description: f.SEO_Description,
@@ -465,6 +475,11 @@ function editPost(post) {
     Featured_Alt: norm.Featured_Alt,
     Status: norm.Status,
     Author: norm.Author,
+    Author_Role: norm.Author_Role,
+    Author_Bio: norm.Author_Bio,
+    Author_Avatar: norm.Author_Avatar,
+    FAQ_Items: norm.FAQ_Items.map((x) => ({ ...x })),
+    References: norm.References,
     Focus_Keyword: norm.Focus_Keyword,
     SEO_Title: norm.SEO_Title,
     SEO_Description: norm.SEO_Description,
@@ -558,6 +573,18 @@ function removeTag(tag) {
   form.value.Tags = next.join(', ')
 }
 
+function addFaqItem() {
+  if (!Array.isArray(form.value.FAQ_Items)) {
+    form.value.FAQ_Items = []
+  }
+  form.value.FAQ_Items.push({ q: '', a: '' })
+}
+
+function removeFaqItem(idx) {
+  if (!Array.isArray(form.value.FAQ_Items)) return
+  form.value.FAQ_Items.splice(idx, 1)
+}
+
 function triggerFeaturedPick() {
   featuredInputRef.value?.click?.()
 }
@@ -577,6 +604,7 @@ async function onSelectFeaturedFile(e) {
       maxWidth: 1200,
       maxHeight: 1200,
       targetKB: 180,
+      slugHint: form.value.Slug || form.value.Title || '',
     })
     form.value.Featured_Image = url
     if (!form.value.Featured_Alt.trim() && form.value.Title.trim()) {
@@ -1514,7 +1542,52 @@ function getPreviewUrl(post) {
               </div>
             </div>
 
-            <!-- 10-POINT REALTIME SEO CHECKLIST -->
+            <!-- E-E-A-T FAQ SCHEMA & CITATIONS -->
+            <div class="eeat-faq-block">
+              <div class="label-row">
+                <label>Câu hỏi thường gặp (FAQ Schema JSON-LD)</label>
+                <button type="button" class="mini-link-btn" @click="addFaqItem">
+                  + Thêm câu hỏi FAQ
+                </button>
+              </div>
+              <div v-if="form.FAQ_Items && form.FAQ_Items.length" class="faq-editor-list">
+                <div v-for="(faq, fIdx) in form.FAQ_Items" :key="'faq-' + fIdx" class="faq-editor-row">
+                  <div class="faq-row-head">
+                    <strong>Câu hỏi {{ fIdx + 1 }}</strong>
+                    <button type="button" class="faq-del-btn" @click="removeFaqItem(fIdx)">
+                      <i class="ri-delete-bin-line"></i> Xóa
+                    </button>
+                  </div>
+                  <input
+                    v-model="faq.q"
+                    type="text"
+                    class="cms-input"
+                    placeholder="VD: SA KITCHEN có giao đồ ăn 24/24 ở Makati không?"
+                  />
+                  <textarea
+                    v-model="faq.a"
+                    rows="2"
+                    class="cms-textarea"
+                    placeholder="Câu trả lời ngắn gọn, súc tích..."
+                  ></textarea>
+                </div>
+              </div>
+              <p v-else class="eeat-hint">
+                Thêm 2–4 câu hỏi thường gặp giúp Google hiển thị Rich Snippet FAQ &amp; tăng độ uy tín bài viết.
+              </p>
+
+              <div class="field-group" style="margin-top: 12px;">
+                <label>Nguồn tham khảo / Trích dẫn uy tín (E-E-A-T — mỗi nguồn 1 dòng)</label>
+                <textarea
+                  v-model="form.References"
+                  rows="2"
+                  class="cms-textarea"
+                  placeholder="Tên nguồn | https://domain-uy-tin.com/bai-tham-khao&#10;CheckLuaDao.online | https://www.checkluadao.online/"
+                ></textarea>
+              </div>
+            </div>
+
+            <!-- 12-POINT REALTIME SEO CHECKLIST -->
             <div class="seo-checklist">
               <div class="sc-title">Phân tích SEO chi tiết ({{ liveSeo.checks.filter(c => c.status === 'good').length }}/{{ liveSeo.checks.length }} tiêu chí đạt chuẩn)</div>
               <div
@@ -1547,8 +1620,21 @@ function getPreviewUrl(post) {
               </select>
             </div>
             <div class="field-group">
-              <label>Tác giả hiển thị</label>
-              <input v-model="form.Author" type="text" class="cms-input" placeholder="SA KITCHEN" />
+              <label>Tác giả hiển thị (E-E-A-T)</label>
+              <input v-model="form.Author" type="text" class="cms-input" placeholder="VD: Bếp trưởng SA KITCHEN" />
+            </div>
+            <div class="field-group">
+              <label>Chức danh / Chuyên môn tác giả</label>
+              <input v-model="form.Author_Role" type="text" class="cms-input" placeholder="VD: Bếp trưởng &amp; Kiểm duyệt ẩm thực" />
+            </div>
+            <div class="field-group">
+              <label>Tiểu sử ngắn tác giả (Author Bio)</label>
+              <textarea
+                v-model="form.Author_Bio"
+                rows="2"
+                class="cms-textarea"
+                placeholder="VD: Hơn 8 năm kinh nghiệm bếp Việt tại Manila, trực tiếp kiểm duyệt công thức &amp; chất lượng món ăn SA KITCHEN."
+              ></textarea>
             </div>
             <div class="side-pin-row" @click="form.Pinned = !form.Pinned">
               <div class="spr-left">
@@ -2876,6 +2962,52 @@ function getPreviewUrl(post) {
   background: #ef4444;
 }
 
+/* Advanced SEO collapsible */
+.eeat-faq-block {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+}
+.eeat-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+.faq-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}
+.faq-editor-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+.faq-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: #334155;
+}
+.faq-del-btn {
+  border: none;
+  background: transparent;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
 .adv-seo-toggle {
   display: inline-flex;
   align-items: center;

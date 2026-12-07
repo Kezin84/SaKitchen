@@ -175,7 +175,7 @@
               :key="'hdr-pt-' + p.ID"
               :href="p.normalizedUrl"
               target="_blank"
-              rel="noopener noreferrer"
+              rel="nofollow noopener noreferrer"
               class="dth-partner-btn"
               :style="getPartnerCardStyle(p.Bg_color, pIdx)"
               :title="p.Subtitle ? `${p.Name} — ${p.Subtitle}` : p.Name"
@@ -273,11 +273,11 @@
           </div>
 
           <div class="categories">
-            <h4 class="category-title">
+            <h2 class="category-title">
               <i class="ri-list-check category-title-icon"></i>
               {{ $t('menu.category') }}
               <span v-if="hasSale" class="category-sale-badge">SALE</span>
-            </h4>
+            </h2>
             <div
               v-for="c in categories"
               :key="c"
@@ -400,7 +400,7 @@
               :key="'mh-pt-' + p.ID"
               :href="p.normalizedUrl"
               target="_blank"
-              rel="noopener noreferrer"
+              rel="nofollow noopener noreferrer"
               class="mh-partner-btn"
               :style="getPartnerCardStyle(p.Bg_color, pIdx)"
               :title="p.Name"
@@ -599,7 +599,7 @@
             :key="'pt-' + p.ID"
             :href="p.normalizedUrl"
             target="_blank"
-            rel="noopener noreferrer"
+            rel="nofollow noopener noreferrer"
             class="partner-mini-card"
             :style="getPartnerCardStyle(p.Bg_color, pIdx)"
             :title="p.Subtitle ? `${p.Name} — ${p.Subtitle}` : p.Name"
@@ -1086,7 +1086,7 @@
             :style="!isMobile ? { '--card-stagger': Math.min(entryIdx % 12, 10) } : undefined"
             @click="selectParentAndSub(entry.parentLabel, entry.subLabel)"
           >
-            <span class="mgh-title">{{ entry.headingText }}</span>
+            <h2 class="mgh-title">{{ entry.headingText }}</h2>
           </div>
           <div
             v-else
@@ -1164,13 +1164,13 @@
 
               <div class="info">
                 <!-- TÊN -->
-                <h4 class="name">
+                <h3 class="name">
                   <a
                     :href="getProductHref(entry.item)"
                     class="sa-plain-link"
                     @click.stop.prevent="openDetail(entry.item)"
                   >{{ entry.item.Ten_hang }}</a>
-                </h4>
+                </h3>
 
                 <!-- MÔ TẢ -->
                 <p v-if="String(entry.item.Mo_ta || '').trim()" class="desc">
@@ -1486,10 +1486,11 @@
         <span v-else>{{ visibleMenuBoardSections.length }} / {{ menuBoardSections.length }}</span>
       </div>
 
-      <!-- MOBILE: SEO STOREFRONT INTRO BOX + 3 CHECKSCAM BUTTONS (UNCHANGED ON MOBILE) -->
+      <!-- STOREFRONT SEO H1 & INTRO BOX INSIDE <main> (BOTH MOBILE & PC — NEVER INSIDE <footer>) -->
       <section
-        v-if="isMobile && (activeSeoBox.h1 || activeSeoBox.intro)"
+        v-if="activeSeoBox.h1 || activeSeoBox.intro"
         class="storefront-seo-box"
+        :class="{ 'is-desktop-box': !isMobile }"
         aria-label="Storefront overview"
       >
         <h1 v-if="!selectedItem && activeSeoBox.h1" class="seo-box-h1">
@@ -1501,7 +1502,7 @@
         <p v-if="activeSeoBox.intro" class="seo-box-intro">
           {{ activeSeoBox.intro }}
         </p>
-        <div class="seo-box-links">
+        <div v-if="isMobile" class="seo-box-links">
           <RouterLink to="/blog" class="seo-box-blog-link">
             <i class="ri-article-line"></i>
             <span>{{ $t('footer.blogLink') }} {{ brandAssets.siteName }}</span>
@@ -1529,7 +1530,7 @@
       <!-- PC WEBSITE FOOTER (3 COLUMNS + SUBTLE LINKS + LOCATION + COPYRIGHT) -->
       <footer v-if="!isMobile" class="pc-web-footer" aria-label="Site footer">
         <div class="pwf-grid">
-          <!-- COL 1: BRAND, SEO H1/INTRO & LOCATION -->
+          <!-- COL 1: BRAND & LOCATION -->
           <div class="pwf-col pwf-brand-col">
             <div class="pwf-brand-head">
               <img
@@ -1549,17 +1550,6 @@
               </div>
             </div>
 
-            <h1 v-if="!selectedItem && activeSeoBox.h1" class="pwf-seo-h1">
-              {{ activeSeoBox.h1 }}
-            </h1>
-            <p v-else-if="activeSeoBox.h1" class="pwf-seo-h1">
-              {{ activeSeoBox.h1 }}
-            </p>
-
-            <p v-if="activeSeoBox.intro" class="pwf-seo-intro">
-              {{ activeSeoBox.intro }}
-            </p>
-
             <div v-if="brandAssets.shopAddress" class="pwf-location-box">
               <i class="ri-map-pin-2-fill pwf-loc-ico"></i>
               <div class="pwf-loc-body">
@@ -1569,7 +1559,7 @@
                   v-if="brandAssets.mapUrl"
                   :href="brandAssets.mapUrl"
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="nofollow noopener noreferrer"
                   class="pwf-map-link"
                 >
                   <span>{{ $t('footer.viewMap') }}</span>
@@ -1590,7 +1580,7 @@
                   :key="'pwf-pt-' + p.ID"
                   :href="p.normalizedUrl"
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="nofollow noopener noreferrer"
                   class="pwf-partner-card"
                   :style="getPartnerCardStyle(p.Bg_color, pIdx)"
                   :title="p.Subtitle ? `${p.Name} — ${p.Subtitle}` : p.Name"
@@ -1644,6 +1634,18 @@
                 <RouterLink to="/welcome" class="pwf-nav-link">
                   <i class="ri-sparkling-2-line"></i>
                   <span>{{ $t('footer.welcomeLink') }}</span>
+                </RouterLink>
+              </li>
+              <li>
+                <RouterLink to="/gioi-thieu" class="pwf-nav-link">
+                  <i class="ri-store-3-line"></i>
+                  <span>Giới thiệu {{ brandAssets.siteName }}</span>
+                </RouterLink>
+              </li>
+              <li>
+                <RouterLink to="/lien-he" class="pwf-nav-link">
+                  <i class="ri-customer-service-2-line"></i>
+                  <span>Liên hệ chính chủ</span>
                 </RouterLink>
               </li>
             </ul>
@@ -1973,9 +1975,9 @@
         </div>
 
         <section v-if="relatedDetailItems.length" class="dp-related-section is-mobile">
-          <h3 class="dp-related-heading">
+          <h2 class="dp-related-heading">
             <span>{{ $t('menu.relatedItems') }}</span>
-          </h3>
+          </h2>
           <div class="dp-related-scroll">
             <a
               v-for="rel in relatedDetailItems"
@@ -2763,7 +2765,7 @@
             :key="'ltd-pt-' + p.ID"
             :href="p.normalizedUrl"
             target="_blank"
-            rel="noopener noreferrer"
+            rel="nofollow noopener noreferrer"
             class="ltd-partner-card"
             :style="getPartnerCardStyle(p.Bg_color, pIdx)"
             :title="p.Subtitle ? `${p.Name}: ${p.Subtitle}` : p.Name"
@@ -2827,7 +2829,7 @@
               :key="'ltd-ad-link-' + activeOrderVertAd.ID"
               :href="activeOrderVertAd.normalizedLink"
               target="_blank"
-              rel="noopener noreferrer"
+              rel="sponsored nofollow noopener noreferrer"
               class="ltd-ad-card"
               :title="activeOrderVertAd.cleanTitle || ''"
             >
@@ -2965,9 +2967,9 @@
           </div>
 
           <div v-if="activeEntryPopup.text" class="epn-caption">
-            <h4 v-if="activeEntryPopupParts.headline" class="epn-headline">
+            <p v-if="activeEntryPopupParts.headline" class="epn-headline">
               {{ activeEntryPopupParts.headline }}
-            </h4>
+            </p>
             <p v-if="activeEntryPopupParts.body" class="epn-text">
               {{ activeEntryPopupParts.body }}
             </p>
@@ -3340,9 +3342,9 @@
       <!-- MÓN CÙNG DANH MỤC -->
       <section v-if="relatedDetailItems.length" class="dp-related-section">
         <div class="dp-related-header">
-          <h3 class="dp-related-heading">
+          <h2 class="dp-related-heading">
             <span>{{ $t('menu.relatedItems') }}</span>
-          </h3>
+          </h2>
         </div>
         <div class="dp-related-grid">
           <a
@@ -3644,7 +3646,7 @@
         :key="'mob-sheet-pt-' + p.ID"
         :href="p.normalizedUrl"
         target="_blank"
-        rel="noopener noreferrer"
+        rel="nofollow noopener noreferrer"
         class="mobile-sheet-partner-card"
         :style="getPartnerCardStyle(p.Bg_color, pIdx)"
         @click="showContactModal = false"
@@ -6425,6 +6427,8 @@ import {
   isBrokenImageUrl,
 } from '@/utils/brandAssets'
 import {
+  DEFAULT_INDEX_ROBOTS,
+  resolveIsoCurrency,
   buildProductPath,
   buildCatalogCategories,
   buildCategoryPathByLabels,
@@ -11388,6 +11392,25 @@ function openDetail(m, options = {}) {
       replace: Boolean(route.params.productId || route.params.productSlug),
     })
   }
+
+  // GA4 ecommerce view_item event
+  try {
+    if (typeof window !== 'undefined' && typeof window.gtag === 'function') {
+      const priceVal = finalPrice(m)
+      window.gtag('event', 'view_item', {
+        currency: resolveIsoCurrency(m.Don_vi_tien_te),
+        value: priceVal,
+        items: [
+          {
+            item_id: String(m.Ma_hang || ''),
+            item_name: String(m.Ten_hang || ''),
+            item_category: String(m.Danh_muc_cha || m.Danh_muc || ''),
+            price: priceVal,
+          },
+        ],
+      })
+    }
+  } catch {}
 }
 
 
@@ -11551,7 +11574,7 @@ function syncStorefrontSeo() {
 
   setMetaTagContent('meta[name="description"]', 'name', 'description', seo.description)
   setMetaTagContent('meta[name="keywords"]', 'name', 'keywords', seo.keywords || assets.seoKeywords)
-  setMetaTagContent('meta[name="robots"]', 'name', 'robots', seo.robots || 'index, follow')
+  setMetaTagContent('meta[name="robots"]', 'name', 'robots', seo.robots || DEFAULT_INDEX_ROBOTS)
   setMetaTagContent('meta[property="og:type"]', 'property', 'og:type', seo.ogType || 'restaurant')
   setMetaTagContent('meta[property="og:locale"]', 'property', 'og:locale', seo.ogLocale || 'vi_VN')
   setMetaTagContent('meta[property="og:url"]', 'property', 'og:url', seo.canonical)
@@ -17050,6 +17073,7 @@ const hasSale = computed(() =>
 .name {
   font-size: 15px;
   font-weight: 700;
+  margin-top: 0;
   margin-bottom: 4px;
   color: var(--sa-heading);
   line-height: 1.38;
@@ -19402,6 +19426,8 @@ const hasSale = computed(() =>
 }
 
 .sa-storefront .mgh-title {
+  margin: 0;
+  font-size: inherit;
   font-weight: 800;
   color: inherit;
 }
@@ -20177,8 +20203,9 @@ const hasSale = computed(() =>
   opacity: 1;
 }
 
-.categories h4 {
+.categories .category-title {
   color: var(--sa-primary-hover);
+  font-size: 16px;
   font-weight: 900;
   display: inline-flex;
   align-items: center;
@@ -20252,7 +20279,7 @@ const hasSale = computed(() =>
       inset 0 1px 0 rgba(255, 255, 255, 0.75);
   }
 
-  .sidebar-left .categories h4 {
+  .sidebar-left .categories .category-title {
     margin: 0 0 12px;
     display: flex;
     align-items: center;
@@ -20263,7 +20290,7 @@ const hasSale = computed(() =>
     color: var(--sa-primary-dark);
   }
 
-  .sidebar-left .categories h4::before {
+  .sidebar-left .categories .category-title::before {
     content: none;
     display: none;
   }
@@ -28951,7 +28978,7 @@ a.dp-related-card {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
-.sa-storefront.theme-dark .sidebar-left .categories h4,
+.sa-storefront.theme-dark .sidebar-left .categories .category-title,
 .sa-storefront.theme-dark .category-modal-title {
   color: var(--sa-heading);
 }

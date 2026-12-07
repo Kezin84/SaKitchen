@@ -1,6 +1,8 @@
 // Shared WordPress-style Blog SEO, Auto-TOC, HTML Sanitizer & JSON-LD helpers
 // Zero browser-only dependencies — safe for both Vue frontend & Cloudflare Worker!
 
+import { toOptimizedImageUrl } from './brandAssets.js'
+
 export const DEFAULT_TOC_TITLE = 'Mục lục bài viết'
 
 export function slugifyVi(raw = '') {
@@ -176,8 +178,13 @@ export function renderBlogArticleHtml(rawHtml = '', options = {}) {
   const html = htmlWithIds.replace(/<img\b([^>]*?)>/gi, (fullTag, rawAttrs) => {
     const capMatch = rawAttrs.match(/\bdata-caption\s*=\s*(?:"([^"]*)"|'([^']*)')/i)
     const caption = decodeBasicHtmlEntities((capMatch?.[1] ?? capMatch?.[2] ?? '').trim())
-    const hasLazy = /\bloading\s*=/i.test(rawAttrs)
-    const imgTag = hasLazy ? fullTag : `<img loading="lazy"${rawAttrs}>`
+    let nextAttrs = rawAttrs.replace(/\bsrc\s*=\s*(["'])([^"']+)\1/i, (m, q, srcUrl) => {
+      const opt = toOptimizedImageUrl(srcUrl, { width: 1200, crop: 'limit', quality: 'auto' })
+      return opt ? `src=${q}${opt}${q}` : m
+    })
+    if (!/\bloading\s*=/i.test(nextAttrs)) nextAttrs = ` loading="lazy"${nextAttrs}`
+    if (!/\bdecoding\s*=/i.test(nextAttrs)) nextAttrs = ` decoding="async"${nextAttrs}`
+    const imgTag = `<img${nextAttrs}>`
     if (!caption) return imgTag
     return `<figure class="blog-figure">${imgTag}<figcaption class="blog-figcaption">${escapeHtml(caption)}</figcaption></figure>`
   })
@@ -216,6 +223,11 @@ export function normalizeRobots(val) {
   return 'index, follow'
 }
 
+export function toRobotsMetaContent(val) {
+  if (normalizeRobots(val).includes('noindex')) return 'noindex, nofollow'
+  return 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+}
+
 export function normalizeTocMaxLevel(val) {
   const num = Number(val)
   if (num === 2 || num === 3 || num === 4) return num
@@ -244,6 +256,69 @@ export function normalizeBlogCategory(raw = {}) {
   }
 }
 
+export function normalizeFaqItems(raw) {
+  let list = raw
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      list = JSON.parse(raw)
+    } catch {
+      list = []
+    }
+  }
+  if (!Array.isArray(list)) return []
+  return list
+    .map((item) => ({
+      q: String(item?.q || item?.question || '').trim(),
+      a: String(item?.a || item?.answer || '').trim(),
+    }))
+    .filter((item) => item.q && item.a)
+}
+
+export function normalizeReferences(raw) {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => {
+        if (typeof item === 'string') {
+          const clean = item.trim()
+          if (!clean) return null
+          return /^https?:\/\//i.test(clean)
+            ? { label: clean.replace(/^https?:\/\//i, '').replace(/\/$/, ''), url: clean }
+            : { label: clean, url: '' }
+        }
+        const label = String(item?.label || item?.title || '').trim()
+        const url = String(item?.url || item?.href || '').trim()
+        if (!label && !url) return null
+        return {
+          label: label || url.replace(/^https?:\/\//i, '').replace(/\/$/, ''),
+          url: /^https?:\/\//i.test(url) ? url : '',
+        }
+      })
+      .filter(Boolean)
+  }
+  const text = String(raw || '').trim()
+  if (!text) return []
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split('|').map((x) => x.trim())
+      if (parts.length >= 2 && /^https?:\/\//i.test(parts[1])) {
+        return { label: parts[0] || parts[1], url: parts[1] }
+      }
+      if (/^https?:\/\//i.test(line)) {
+        return { label: line.replace(/^https?:\/\//i, '').replace(/\/$/, ''), url: line }
+      }
+      return { label: line, url: '' }
+    })
+}
+
+export function serializeReferencesText(refs) {
+  return normalizeReferences(refs)
+    .map((r) => (r.url ? `${r.label} | ${r.url}` : r.label))
+    .join('\n')
+}
+
 export function normalizeBlogPost(raw = {}) {
   const title = String(raw?.Title || '').trim()
   const slug = slugifyVi(raw?.Slug || title)
@@ -252,6 +327,8 @@ export function normalizeBlogPost(raw = {}) {
   const tagsList = parseTags(raw?.Tags)
   const contentHtml = String(raw?.Content_HTML || '')
   const excerpt = String(raw?.Excerpt || '').trim()
+  const faqItems = normalizeFaqItems(raw?.FAQ_Items)
+  const referencesList = normalizeReferences(raw?.References)
 
   return {
     ID: String(raw?.ID || '').trim(),
@@ -268,6 +345,12 @@ export function normalizeBlogPost(raw = {}) {
     Featured_Alt: String(raw?.Featured_Alt || '').trim(),
     Status: normalizeBlogStatus(raw?.Status),
     Author: String(raw?.Author || '').trim() || 'SA KITCHEN',
+    Author_Role: String(raw?.Author_Role || '').trim(),
+    Author_Bio: String(raw?.Author_Bio || '').trim(),
+    Author_Avatar: String(raw?.Author_Avatar || '').trim(),
+    FAQ_Items: faqItems,
+    References: serializeReferencesText(referencesList),
+    referencesList,
     Focus_Keyword: String(raw?.Focus_Keyword || '').trim(),
     SEO_Title: String(raw?.SEO_Title || '').trim(),
     SEO_Description: String(raw?.SEO_Description || '').trim(),
@@ -321,7 +404,7 @@ export function isPostPubliclyVisible(post) {
 }
 
 /**
- * Yoast / Rank Math-style realtime On-Page SEO analyzer (0..100 score + 10 checks)
+ * Yoast / Rank Math + IMTA E-E-A-T On-Page SEO analyzer (0..100 score + 12 checks)
  */
 export function analyzePostSeo(rawPost = {}) {
   const post = normalizeBlogPost(rawPost)
@@ -342,13 +425,20 @@ export function analyzePostSeo(rawPost = {}) {
   const wordCount = words.length
   const readingMinutes = Math.max(1, Math.ceil(wordCount / 220))
 
-  // Count headings
+  // Count headings & check focus keyword in H2
   const h2Matches = contentHtml.match(/<h2\b[^>]*>[\s\S]*?<\/h2>/gi) || []
   const h3Matches = contentHtml.match(/<h3\b[^>]*>[\s\S]*?<\/h3>/gi) || []
   const h4Matches = contentHtml.match(/<h4\b[^>]*>[\s\S]*?<\/h4>/gi) || []
   const h2Count = h2Matches.length
   const h3Count = h3Matches.length
   const headingCount = h2Count + h3Count + h4Matches.length
+  const kwInH2 = Boolean(
+    focusKwNorm && h2Matches.some((h) => normalizeCompareVi(stripHtmlToText(h)).includes(focusKwNorm)),
+  )
+
+  // Inspect paragraph lengths (3-4 lines readability rule ~ <= 110 words/paragraph)
+  const pMatches = contentHtml.match(/<p\b[^>]*>[\s\S]*?<\/p>/gi) || []
+  const longParagraphCount = pMatches.filter((p) => countWords(p) > 110).length
 
   // Inspect images & alt attributes
   const imgTags = contentHtml.match(/<img\b[^>]*>/gi) || []
@@ -359,22 +449,26 @@ export function analyzePostSeo(rawPost = {}) {
     return !val
   }).length
 
-  // Inspect internal links
+  // Inspect internal & outbound links
   const hrefMatches = [...contentHtml.matchAll(/\bhref\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)]
-  const internalLinkCount = hrefMatches.filter((m) => {
+  let internalLinkCount = 0
+  let outboundLinkCount = 0
+  for (const m of hrefMatches) {
     const href = String(m[1] || m[2] || '').trim().toLowerCase()
-    return (
-      href.startsWith('/') ||
-      href.includes('sakitchen.shop')
-    )
-  }).length
+    if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) continue
+    if (href.startsWith('/') || href.includes('sakitchen.shop')) {
+      internalLinkCount += 1
+    } else if (/^https?:\/\//i.test(href)) {
+      outboundLinkCount += 1
+    }
+  }
 
-  // Keyword density & first-paragraph appearance
+  // Keyword density & first-100-words intro appearance
   let keywordOccurrences = 0
   let keywordDensity = 0
   let kwInIntro = false
   if (focusKwNorm && wordCount > 0) {
-    const introText = normalizeCompareVi(words.slice(0, Math.max(80, Math.ceil(wordCount * 0.15))).join(' '))
+    const introText = normalizeCompareVi(words.slice(0, 100).join(' '))
     kwInIntro = introText.includes(focusKwNorm)
 
     const escaped = focusKwNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -384,10 +478,12 @@ export function analyzePostSeo(rawPost = {}) {
     keywordDensity = Number((((keywordOccurrences * kwWordCount) / wordCount) * 100).toFixed(2))
   }
 
+  const hasYearInSlug = /(?:^|-)20[2-3]\d(?:$|-)/.test(slugVal)
+
   const checks = []
   let score = 0
 
-  // 1. Focus keyword in SEO Title (12 pts)
+  // 1. Focus keyword in SEO Title (10 pts)
   if (!focusKwNorm) {
     checks.push({
       id: 'kw_title',
@@ -396,7 +492,7 @@ export function analyzePostSeo(rawPost = {}) {
       detail: 'Chưa nhập Focus Keyword để chấm điểm chuẩn SEO.',
     })
   } else if (titleNorm.includes(focusKwNorm)) {
-    score += 12
+    score += 10
     checks.push({
       id: 'kw_title',
       status: 'good',
@@ -412,7 +508,7 @@ export function analyzePostSeo(rawPost = {}) {
     })
   }
 
-  // 2. Focus keyword in Meta Description (10 pts)
+  // 2. Focus keyword in Meta Description (8 pts)
   if (!focusKwNorm) {
     checks.push({
       id: 'kw_desc',
@@ -428,7 +524,7 @@ export function analyzePostSeo(rawPost = {}) {
       detail: 'Chưa viết Meta Description riêng cho bài viết.',
     })
   } else if (explicitDescNorm.includes(focusKwNorm)) {
-    score += 10
+    score += 8
     checks.push({
       id: 'kw_desc',
       status: 'good',
@@ -444,7 +540,7 @@ export function analyzePostSeo(rawPost = {}) {
     })
   }
 
-  // 3. Focus keyword in URL Slug (10 pts)
+  // 3. Focus keyword in URL Slug + Evergreen URL check (8 pts)
   if (!slugVal) {
     checks.push({
       id: 'kw_slug',
@@ -452,8 +548,16 @@ export function analyzePostSeo(rawPost = {}) {
       label: 'Đường dẫn URL (Slug)',
       detail: 'Chưa có đường dẫn bài viết (/blog/...).',
     })
+  } else if (hasYearInSlug) {
+    score += 3
+    checks.push({
+      id: 'kw_slug',
+      status: 'warn',
+      label: 'URL chứa năm dễ lỗi thời',
+      detail: `Slug /blog/${slugVal} có gắn năm (vd 2025/2026). Nên bỏ năm khỏi URL để giữ link bền vững lâu dài.`,
+    })
   } else if (!focusKwSlug) {
-    score += 5
+    score += 4
     checks.push({
       id: 'kw_slug',
       status: 'warn',
@@ -461,12 +565,12 @@ export function analyzePostSeo(rawPost = {}) {
       detail: `URL sạch: /blog/${slugVal} (chưa có từ khóa chính để đối chiếu).`,
     })
   } else if (slugVal.includes(focusKwSlug)) {
-    score += 10
+    score += 8
     checks.push({
       id: 'kw_slug',
       status: 'good',
-      label: 'Từ khóa trong URL Slug',
-      detail: `URL /blog/${slugVal} chứa từ khóa chính.`,
+      label: 'Từ khóa trong URL Slug (Evergreen)',
+      detail: `URL /blog/${slugVal} chứa từ khóa chính và không gắn năm lỗi thời.`,
     })
   } else {
     score += 3
@@ -478,35 +582,60 @@ export function analyzePostSeo(rawPost = {}) {
     })
   }
 
-  // 4. Focus keyword in Intro (10 pts)
+  // 4. Focus keyword in first 100 words (9 pts)
   if (!focusKwNorm) {
     checks.push({
       id: 'kw_intro',
       status: 'warn',
-      label: 'Từ khóa ở đoạn mở đầu',
+      label: 'Từ khóa trong 100 từ đầu tiên',
       detail: 'Nhập Focus Keyword để kiểm tra đoạn mở bài.',
     })
   } else if (kwInIntro) {
-    score += 10
+    score += 9
     checks.push({
       id: 'kw_intro',
       status: 'good',
-      label: 'Từ khóa xuất hiện ở đoạn mở đầu',
-      detail: 'Rất tốt! Từ khóa đã xuất hiện trong 15% đầu bài viết.',
+      label: 'Từ khóa xuất hiện trong 100 từ đầu tiên',
+      detail: 'Chuẩn SEO! Từ khóa đã xuất hiện sớm ngay mở bài.',
     })
   } else {
     checks.push({
       id: 'kw_intro',
       status: 'bad',
-      label: 'Từ khóa ở đoạn mở đầu',
-      detail: `Chưa thấy "${focusKw}" trong đoạn mở đầu bài viết.`,
+      label: 'Từ khóa trong 100 từ đầu tiên',
+      detail: `Chưa thấy "${focusKw}" trong 100 từ đầu tiên của bài viết.`,
     })
   }
 
-  // 5. SEO Title length (10 pts)
+  // 5. Focus keyword in H2 heading (8 pts)
+  if (!focusKwNorm) {
+    checks.push({
+      id: 'kw_h2',
+      status: 'warn',
+      label: 'Từ khóa trong thẻ H2',
+      detail: 'Nhập Focus Keyword để kiểm tra các thẻ tiêu đề H2.',
+    })
+  } else if (kwInH2) {
+    score += 8
+    checks.push({
+      id: 'kw_h2',
+      status: 'good',
+      label: 'Từ khóa trong thẻ H2',
+      detail: `Ít nhất 1 thẻ H2 đã chứa từ khóa "${focusKw}".`,
+    })
+  } else {
+    checks.push({
+      id: 'kw_h2',
+      status: 'warn',
+      label: 'Từ khóa trong thẻ H2',
+      detail: `Nên lồng từ khóa "${focusKw}" vào ít nhất 1 thẻ H2 để tăng độ liên quan chủ đề.`,
+    })
+  }
+
+  // 6. SEO Title length (8 pts)
   const titleLen = effectiveTitle.length
   if (titleLen >= 30 && titleLen <= 60) {
-    score += 10
+    score += 8
     checks.push({
       id: 'title_len',
       status: 'good',
@@ -514,7 +643,7 @@ export function analyzePostSeo(rawPost = {}) {
       detail: 'Chuẩn đẹp trên kết quả tìm kiếm Google, không bị cắt chữ.',
     })
   } else if (titleLen >= 15 && titleLen <= 72) {
-    score += 6
+    score += 5
     checks.push({
       id: 'title_len',
       status: 'warn',
@@ -530,10 +659,10 @@ export function analyzePostSeo(rawPost = {}) {
     })
   }
 
-  // 6. Meta Description length (10 pts)
+  // 7. Meta Description length (8 pts)
   const descLen = (post.SEO_Description || '').length
   if (descLen >= 110 && descLen <= 160) {
-    score += 10
+    score += 8
     checks.push({
       id: 'desc_len',
       status: 'good',
@@ -541,7 +670,7 @@ export function analyzePostSeo(rawPost = {}) {
       detail: 'Độ dài chuẩn SEO, hiển thị trọn vẹn 2–3 dòng trên Google.',
     })
   } else if (descLen >= 60 && descLen <= 180) {
-    score += 6
+    score += 5
     checks.push({
       id: 'desc_len',
       status: 'warn',
@@ -557,63 +686,66 @@ export function analyzePostSeo(rawPost = {}) {
     })
   }
 
-  // 7. Content length (12 pts)
-  if (wordCount >= 600) {
+  // 8. Content length — >= 800 words standard (12 pts)
+  if (wordCount >= 800) {
     score += 12
     checks.push({
       id: 'content_len',
       status: 'good',
       label: `Độ dài bài viết (${wordCount} từ)`,
-      detail: `Bài viết chuyên sâu (~${readingMinutes} phút đọc), rất tốt cho SEO.`,
+      detail: `Đạt chuẩn bài viết chuyên sâu ≥ 800 từ (~${readingMinutes} phút đọc).`,
     })
-  } else if (wordCount >= 300) {
+  } else if (wordCount >= 500) {
     score += 7
     checks.push({
       id: 'content_len',
       status: 'warn',
-      label: `Độ dài bài viết (${wordCount} từ)`,
-      detail: 'Đạt mức cơ bản (≥ 300 từ). Nên viết ≥ 600 từ để cạnh tranh top Google.',
+      label: `Độ dài bài viết (${wordCount}/800 từ)`,
+      detail: 'Đạt mức trung bình. Nên viết tối thiểu 800 từ để tăng sức cạnh tranh top Google.',
     })
   } else {
     checks.push({
       id: 'content_len',
       status: 'bad',
-      label: `Độ dài bài viết (${wordCount} từ)`,
-      detail: 'Nội dung còn mỏng (< 300 từ). Nên bổ sung thêm thông tin hữu ích.',
+      label: `Độ dài bài viết (${wordCount}/800 từ)`,
+      detail: 'Nội dung còn mỏng (< 500 từ). Khuyến nghị tối thiểu 800 từ chuẩn SEO.',
     })
   }
 
-  // 8. Headings H2/H3 & Auto TOC readiness (10 pts)
-  if (h2Count >= 2) {
-    score += 10
+  // 9. Headings H2/H3, Auto TOC & Paragraph Readability (8 pts)
+  if (h2Count >= 2 && longParagraphCount <= 2) {
+    score += 8
     checks.push({
       id: 'headings_toc',
       status: 'good',
-      label: `Cấu trúc Heading & Mục lục (${h2Count} H2, ${h3Count} H3)`,
-      detail: 'Cấu trúc rõ ràng, Mục lục tự động (Auto TOC) sẽ hiển thị rất đẹp.',
+      label: `Cấu trúc Heading (${h2Count} H2, ${h3Count} H3) & Độ dễ đọc`,
+      detail: 'Cấu trúc rõ ràng, đoạn văn ngắn gọn dễ đọc và Mục lục tự động chuẩn đẹp.',
     })
   } else if (headingCount >= 1) {
-    score += 5
+    score += 4
     checks.push({
       id: 'headings_toc',
       status: 'warn',
-      label: `Cấu trúc Heading & Mục lục (${h2Count} H2, ${h3Count} H3)`,
-      detail: 'Nên chia tối thiểu 2 thẻ H2 để bài viết dễ đọc và Mục lục tự động phát huy hiệu quả.',
+      label: `Cấu trúc Heading (${h2Count} H2, ${h3Count} H3)`,
+      detail:
+        longParagraphCount > 2
+          ? `Có ${longParagraphCount} đoạn văn quá dài (> 110 từ). Nên tách mỗi đoạn 3–4 dòng cho dễ đọc.`
+          : 'Nên chia tối thiểu 2 thẻ H2 để bài viết mạch lạc và Mục lục tự động hiệu quả.',
     })
   } else {
     checks.push({
       id: 'headings_toc',
       status: 'bad',
       label: 'Cấu trúc Heading & Mục lục (0 thẻ H2/H3)',
-      detail: 'Chưa có thẻ H2/H3 nào. Hãy thêm H2/H3 để tạo Mục lục tự động chuẩn WP.',
+      detail: 'Chưa có thẻ H2/H3 nào. Hãy thêm H2/H3 để tạo Mục lục tự động.',
     })
   }
 
-  // 9. Featured image & Alt attributes (8 pts)
+  // 10. Featured image & Alt attributes (7 pts)
   const hasFeatured = Boolean(post.Featured_Image)
   const hasFeaturedAlt = Boolean(post.Featured_Alt)
   if (hasFeatured && hasFeaturedAlt && missingAltImgs === 0) {
-    score += 8
+    score += 7
     checks.push({
       id: 'images_alt',
       status: 'good',
@@ -621,7 +753,7 @@ export function analyzePostSeo(rawPost = {}) {
       detail: 'Đã có ảnh đại diện + đầy đủ thẻ Alt chuẩn Google Images.',
     })
   } else if (hasFeatured && missingAltImgs === 0) {
-    score += 5
+    score += 4
     checks.push({
       id: 'images_alt',
       status: 'warn',
@@ -629,7 +761,7 @@ export function analyzePostSeo(rawPost = {}) {
       detail: 'Đã có ảnh đại diện nhưng thiếu mô tả Alt cho ảnh đại diện.',
     })
   } else {
-    score += hasFeatured ? 3 : 0
+    score += hasFeatured ? 2 : 0
     checks.push({
       id: 'images_alt',
       status: 'bad',
@@ -640,18 +772,18 @@ export function analyzePostSeo(rawPost = {}) {
     })
   }
 
-  // 10. Internal links & keyword density (8 pts)
+  // 11. Internal links & keyword density (7 pts)
   const densityTooHigh = focusKwNorm && keywordDensity > 3.2
   if (internalLinkCount >= 1 && !densityTooHigh) {
-    score += 8
+    score += 7
     checks.push({
       id: 'links_density',
       status: 'good',
-      label: `Liên kết nội bộ (${internalLinkCount}) & Mật độ từ khóa (${keywordDensity}%)`,
-      detail: 'Đã có internal link về Menu/Blog và mật độ từ khóa tự nhiên.',
+      label: `Internal Link (${internalLinkCount}) & Mật độ từ khóa (${keywordDensity}%)`,
+      detail: 'Đã có liên kết nội bộ về Menu/Danh mục/Blog và mật độ từ khóa tự nhiên.',
     })
   } else if (densityTooHigh) {
-    score += 3
+    score += 2
     checks.push({
       id: 'links_density',
       status: 'warn',
@@ -664,7 +796,37 @@ export function analyzePostSeo(rawPost = {}) {
       id: 'links_density',
       status: 'warn',
       label: 'Liên kết nội bộ (Internal Link)',
-      detail: 'Nên chèn ít nhất 1 link dẫn về trang thực đơn (/vi) hoặc bài viết khác của SA KITCHEN.',
+      detail: 'Nên chèn ít nhất 1 link dẫn về trang thực đơn/danh mục (/vi/danh-muc/...) hoặc bài viết cùng chủ đề.',
+    })
+  }
+
+  // 12. E-E-A-T signals: Author Bio, Citations/Outbound Links & FAQ Schema (7 pts)
+  const hasAuthorEeat = Boolean(post.Author_Bio || post.Author_Role)
+  const hasCitations = post.referencesList.length > 0 || outboundLinkCount > 0
+  const hasFaq = post.FAQ_Items.length > 0
+  const eeatCount = (hasAuthorEeat ? 1 : 0) + (hasCitations ? 1 : 0) + (hasFaq ? 1 : 0)
+  if (eeatCount >= 2) {
+    score += 7
+    checks.push({
+      id: 'eeat_faq',
+      status: 'good',
+      label: `Tín hiệu E-E-A-T & FAQ (${eeatCount}/3 yếu tố)`,
+      detail: 'Bài viết đã bổ sung hồ sơ tác giả, trích dẫn nguồn hoặc FAQ Schema rất tốt cho Google.',
+    })
+  } else if (eeatCount === 1) {
+    score += 4
+    checks.push({
+      id: 'eeat_faq',
+      status: 'warn',
+      label: `Tín hiệu E-E-A-T & FAQ (${eeatCount}/3 yếu tố)`,
+      detail: 'Nên bổ sung thêm Giới thiệu tác giả, Nguồn tham khảo hoặc Câu hỏi thường gặp (FAQ) để tăng độ tin cậy.',
+    })
+  } else {
+    checks.push({
+      id: 'eeat_faq',
+      status: 'warn',
+      label: 'Tín hiệu E-E-A-T & FAQ Schema',
+      detail: 'Thêm Tiểu sử tác giả, Nguồn tham khảo uy tín hoặc FAQ để tăng E-E-A-T và Rich Snippet.',
     })
   }
 
@@ -681,6 +843,8 @@ export function analyzePostSeo(rawPost = {}) {
     h3Count,
     imageCount,
     internalLinkCount,
+    outboundLinkCount,
+    longParagraphCount,
     keywordOccurrences,
     keywordDensity,
     checks,
@@ -704,7 +868,7 @@ export function buildBlogJsonLd(rawPost = {}, brand = {}, origin = 'https://saki
       '@type': 'ListItem',
       position: 1,
       name: 'Trang chủ',
-      item: `${cleanOrigin}/`,
+      item: `${cleanOrigin}/vi`,
     },
     {
       '@type': 'ListItem',
@@ -719,7 +883,7 @@ export function buildBlogJsonLd(rawPost = {}, brand = {}, origin = 'https://saki
       '@type': 'ListItem',
       position: 3,
       name: post.Category_Name,
-      item: `${cleanOrigin}/blog?cat=${encodeURIComponent(post.Category_Slug)}`,
+      item: `${cleanOrigin}/blog/danh-muc/${encodeURIComponent(post.Category_Slug)}`,
     })
     breadcrumbItems.push({
       '@type': 'ListItem',
@@ -736,44 +900,134 @@ export function buildBlogJsonLd(rawPost = {}, brand = {}, origin = 'https://saki
     })
   }
 
+  const isPersonAuthor =
+    Boolean(post.Author_Role || post.Author_Bio) ||
+    (Boolean(post.Author) && post.Author.toLowerCase() !== siteName.toLowerCase())
+
+  const authorNode = isPersonAuthor
+    ? {
+        '@type': 'Person',
+        name: post.Author || siteName,
+        ...(post.Author_Role ? { jobTitle: post.Author_Role } : {}),
+        ...(post.Author_Bio ? { description: post.Author_Bio } : {}),
+        ...(post.Author_Avatar ? { image: post.Author_Avatar } : {}),
+        worksFor: {
+          '@type': 'Organization',
+          '@id': `${cleanOrigin}/#restaurant`,
+          name: siteName,
+          url: `${cleanOrigin}/`,
+        },
+      }
+    : {
+        '@type': 'Organization',
+        name: post.Author || siteName,
+        url: `${cleanOrigin}/`,
+      }
+
+  const graph = [
+    {
+      '@type': 'BlogPosting',
+      '@id': `${canonicalUrl}#article`,
+      mainEntityOfPage: {
+        '@type': 'WebPage',
+        '@id': canonicalUrl,
+      },
+      headline,
+      description,
+      image: [image],
+      datePublished: publishedIso,
+      dateModified: modifiedIso,
+      inLanguage: 'vi',
+      wordCount: countWords(post.Content_HTML),
+      ...(post.Category_Name ? { articleSection: post.Category_Name } : {}),
+      ...(post.tagsList.length ? { keywords: post.tagsList.join(', ') } : {}),
+      ...(post.referencesList.filter((r) => r.url).length
+        ? { citation: post.referencesList.filter((r) => r.url).map((r) => r.url) }
+        : {}),
+      author: authorNode,
+      publisher: {
+        '@type': 'Organization',
+        name: siteName,
+        url: `${cleanOrigin}/`,
+        logo: {
+          '@type': 'ImageObject',
+          url: `${cleanOrigin}/favicon-192.png`,
+        },
+      },
+    },
+    {
+      '@type': 'BreadcrumbList',
+      '@id': `${canonicalUrl}#breadcrumb`,
+      itemListElement: breadcrumbItems,
+    },
+  ]
+
+  if (post.FAQ_Items.length > 0) {
+    graph.push({
+      '@type': 'FAQPage',
+      '@id': `${canonicalUrl}#faq`,
+      mainEntity: post.FAQ_Items.map((item) => ({
+        '@type': 'Question',
+        name: item.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.a,
+        },
+      })),
+    })
+  }
+
+  return {
+    '@context': 'https://schema.org',
+    '@graph': graph,
+  }
+}
+
+export function buildBlogCategoryJsonLd(
+  category = {},
+  posts = [],
+  brand = {},
+  origin = 'https://sakitchen.shop',
+) {
+  const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
+  const siteName = brand?.siteName || brand?.name || 'SA KITCHEN'
+  const catSlug = String(category?.Slug || '').trim()
+  const catName = String(category?.Name || '').trim() || 'Blog'
+  const catUrl = `${cleanOrigin}/blog/danh-muc/${encodeURIComponent(catSlug)}`
+  const desc =
+    String(category?.Description || '').trim() ||
+    `Tổng hợp bài viết chuyên mục ${catName} tại ${siteName} Manila.`
+
   return {
     '@context': 'https://schema.org',
     '@graph': [
       {
-        '@type': 'BlogPosting',
-        '@id': `${canonicalUrl}#article`,
-        mainEntityOfPage: {
-          '@type': 'WebPage',
-          '@id': canonicalUrl,
-        },
-        headline,
-        description,
-        image: [image],
-        datePublished: publishedIso,
-        dateModified: modifiedIso,
+        '@type': 'CollectionPage',
+        '@id': `${catUrl}#collection`,
+        url: catUrl,
+        name: `${catName} - Blog ${siteName}`,
+        description: desc,
         inLanguage: 'vi',
-        wordCount: countWords(post.Content_HTML),
-        ...(post.Category_Name ? { articleSection: post.Category_Name } : {}),
-        ...(post.tagsList.length ? { keywords: post.tagsList.join(', ') } : {}),
-        author: {
-          '@type': 'Organization',
-          name: post.Author || siteName,
-          url: `${cleanOrigin}/`,
-        },
-        publisher: {
-          '@type': 'Organization',
-          name: siteName,
-          url: `${cleanOrigin}/`,
-          logo: {
-            '@type': 'ImageObject',
-            url: `${cleanOrigin}/favicon-192.png`,
-          },
+        isPartOf: { '@id': `${cleanOrigin}/#website` },
+        mainEntity: {
+          '@type': 'ItemList',
+          numberOfItems: posts.length,
+          itemListElement: posts.slice(0, 30).map((p, idx) => ({
+            '@type': 'ListItem',
+            position: idx + 1,
+            url: `${cleanOrigin}/blog/${encodeURIComponent(p.Slug)}`,
+            name: p.Title,
+          })),
         },
       },
       {
         '@type': 'BreadcrumbList',
-        '@id': `${canonicalUrl}#breadcrumb`,
-        itemListElement: breadcrumbItems,
+        '@id': `${catUrl}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Trang chủ', item: `${cleanOrigin}/vi` },
+          { '@type': 'ListItem', position: 2, name: 'Blog', item: `${cleanOrigin}/blog` },
+          { '@type': 'ListItem', position: 3, name: catName, item: catUrl },
+        ],
       },
     ],
   }
@@ -812,7 +1066,7 @@ export function buildBlogListJsonLd(brand = {}, origin = 'https://sakitchen.shop
             '@type': 'ListItem',
             position: 1,
             name: 'Trang chủ',
-            item: `${cleanOrigin}/`,
+            item: `${cleanOrigin}/vi`,
           },
           {
             '@type': 'ListItem',

@@ -19,15 +19,15 @@
         </div>
         
         <div class="social-circle-row stagger-2">
-          <a href="#" @click.prevent="goToMenu" class="social-circle-btn facebook" style="cursor: pointer;">
+          <a href="/vi" @click.prevent="goToMenu" aria-label="SA KITCHEN Facebook" class="social-circle-btn facebook" style="cursor: pointer;">
             <i class="ri-facebook-fill"></i>
           </a>
-          <a href="#" @click.prevent="goToMenu" class="social-circle-btn telegram" style="cursor: pointer;">
+          <a href="/vi" @click.prevent="goToMenu" aria-label="SA KITCHEN Telegram" class="social-circle-btn telegram" style="cursor: pointer;">
             <i class="ri-telegram-fill"></i>
           </a>
         </div>
 
-        <p class="hero-sub stagger-3">Cơm Văn Phòng · Món Nhậu · Tạp Hóa · Đi Chợ Hộ</p>
+        <h1 class="hero-sub stagger-3">SA KITCHEN · Cơm Văn Phòng · Món Nhậu · Tạp Hóa · Đi Chợ Hộ</h1>
       </div>
 
       <!-- PHẦN GIỮA: Card Slider -->
@@ -41,7 +41,7 @@
             @click="goToMenu"
             style="cursor: pointer;"
           >
-            <img :src="img" :alt="'Món ' + (i+1)" draggable="false" />
+            <img :src="img" :alt="`Món Việt chuẩn vị SA KITCHEN Manila ${i + 1}`" loading="lazy" decoding="async" draggable="false" />
           </div>
         </div>
         <div class="slider-dots">
@@ -123,13 +123,13 @@ const router = useRouter()
 const route = useRoute()
 
 const slides = [
-  '/slide-6.jpg',
-  '/slide-7.jpg',
-  '/slide-1.jpg',
-  '/slide-2.jpg',
-  '/slide-3.jpg',
-  '/slide-4.jpg',
-  '/slide-5.jpg',
+  '/slide-6.webp',
+  '/slide-7.webp',
+  '/slide-1.webp',
+  '/slide-2.webp',
+  '/slide-3.webp',
+  '/slide-4.webp',
+  '/slide-5.webp',
 ]
 
 const currentSlide = ref(0)
@@ -187,6 +187,27 @@ function removeToast(id) {
 }
 
 onMounted(() => {
+  const welcomeTitle = 'Giới Thiệu SA KITCHEN - Ẩm Thực Việt 24/24 Tại Manila'
+  const welcomeDesc =
+    'Khám phá SA KITCHEN tại Manila, Philippines: thực đơn 260+ món Việt, cơm văn phòng, lẩu, món nhậu, tạp hóa & đi chợ hộ, giao nhanh 24/24, freeship 2700P.'
+  const welcomeCanonical = `${window.location.origin}/welcome`
+  document.documentElement.lang = 'vi'
+  document.title = welcomeTitle
+  const setMeta = (selector, attr, value) => {
+    const el = document.querySelector(selector)
+    if (el && value) el.setAttribute(attr, value)
+  }
+  setMeta('meta[name="description"]', 'content', welcomeDesc)
+  setMeta(
+    'meta[name="robots"]',
+    'content',
+    'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+  )
+  setMeta('link[rel="canonical"]', 'href', welcomeCanonical)
+  setMeta('meta[property="og:title"]', 'content', welcomeTitle)
+  setMeta('meta[property="og:description"]', 'content', welcomeDesc)
+  setMeta('meta[property="og:url"]', 'content', welcomeCanonical)
+  setMeta('meta[property="og:type"]', 'content', 'website')
   startAutoSlide()
   
   // Khởi chạy vòng lặp tạo "bão đơn hàng" ảo mỗi 15 giây
@@ -233,7 +254,7 @@ function goToMenu() {
   width: 100vw;
   height: 100vh;
   font-family: 'Inter', system-ui, sans-serif;
-  background-image: url('/bg-landing.jpg');
+  background-image: url('/bg-landing.webp');
   background-size: 100% 100%;
   background-position: center;
   background-repeat: no-repeat;
@@ -573,6 +594,7 @@ function goToMenu() {
 }
 
 .hero-sub {
+  margin: 0;
   font-size: 22px;
   font-weight: 800;
   letter-spacing: 3px;

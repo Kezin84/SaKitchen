@@ -10,7 +10,19 @@ export const DEFAULT_SEO_CONFIG = {
   seoKeywords:
     'sakitchen, sa kitchen, sa kitchen manila, đồ ăn việt manila, ẩm thực việt tại philippines, quán ăn việt philippines, ship đồ ăn manila, món nhậu manila',
   shopAddress: 'Manila · Pasay · Makati, Philippines',
+  shopPhone: '',
+  shopEmail: '',
+  shopGeoLat: 14.5547,
+  shopGeoLng: 121.0244,
 }
+
+export const DEFAULT_OFFICIAL_SAME_AS = [
+  'https://t.me/sakitchen7777',
+  'https://t.me/sakitchenmanila',
+  'https://www.facebook.com/sakitchen7777/',
+  'https://www.tiktok.com/@sakitchen7777',
+  'https://www.checkluadao.online/shops/-P6YqC6_2dnzVXOk1UkM',
+]
 
 export function toCloudinaryTransform(rawUrl, transform) {
   const url = String(rawUrl || '').trim()
@@ -122,6 +134,26 @@ export function resolveBrandAssets(logoRow = null, fallbackName = 'SA KITCHEN') 
       ? String(row.Shop_Address).trim()
       : DEFAULT_SEO_CONFIG.shopAddress
   const mapUrl = String(row.Map_URL || '').trim()
+  const shopPhone = String(row.Shop_Phone || '').trim()
+  const shopEmail = String(row.Shop_Email || '').trim()
+  const parsedLat = Number(row.Shop_Geo_Lat)
+  const parsedLng = Number(row.Shop_Geo_Lng)
+  const shopGeoLat =
+    Number.isFinite(parsedLat) && Math.abs(parsedLat) > 0 && Math.abs(parsedLat) <= 90
+      ? parsedLat
+      : DEFAULT_SEO_CONFIG.shopGeoLat
+  const shopGeoLng =
+    Number.isFinite(parsedLng) && Math.abs(parsedLng) > 0 && Math.abs(parsedLng) <= 180
+      ? parsedLng
+      : DEFAULT_SEO_CONFIG.shopGeoLng
+  const extraSameAsRaw = String(row.SameAs_Extra || '').trim()
+  const extraSameAs = extraSameAsRaw
+    ? extraSameAsRaw
+        .split(/[\n,]+/)
+        .map((u) => u.trim())
+        .filter((u) => /^https?:\/\//i.test(u))
+    : []
+  const sameAs = [...new Set([...DEFAULT_OFFICIAL_SAME_AS, ...extraSameAs])]
 
   return {
     name,
@@ -138,6 +170,12 @@ export function resolveBrandAssets(logoRow = null, fallbackName = 'SA KITCHEN') 
     seoKeywords,
     shopAddress,
     mapUrl,
+    shopPhone,
+    shopEmail,
+    shopGeoLat,
+    shopGeoLng,
+    sameAsExtra: extraSameAsRaw,
+    sameAs,
     updatedAt,
   }
 }
@@ -146,6 +184,13 @@ export function buildSeoJsonLdGraph(brand, origin = 'https://sakitchen.shop') {
   const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
   const siteName = brand?.siteName || brand?.name || 'SA KITCHEN'
   const verSuffix = brand?.updatedAt ? `?v=${encodeURIComponent(brand.updatedAt)}` : ''
+  const sameAsList =
+    Array.isArray(brand?.sameAs) && brand.sameAs.length
+      ? brand.sameAs
+      : DEFAULT_OFFICIAL_SAME_AS
+  const geoLat = Number(brand?.shopGeoLat || DEFAULT_SEO_CONFIG.shopGeoLat)
+  const geoLng = Number(brand?.shopGeoLng || DEFAULT_SEO_CONFIG.shopGeoLng)
+
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -157,33 +202,60 @@ export function buildSeoJsonLdGraph(brand, origin = 'https://sakitchen.shop') {
         alternateName: 'sakitchen.shop',
         description: brand?.seoDescription || DEFAULT_SEO_CONFIG.seoDescription,
         inLanguage: 'vi',
+        potentialAction: {
+          '@type': 'SearchAction',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate: `${cleanOrigin}/blog?q={search_term_string}`,
+          },
+          'query-input': 'required name=search_term_string',
+        },
       },
       {
         '@type': 'Restaurant',
         '@id': `${cleanOrigin}/#restaurant`,
         name: brand?.seoTitle || DEFAULT_SEO_CONFIG.seoTitle,
+        alternateName: [siteName, 'SA Bếp'],
         url: `${cleanOrigin}/`,
         logo: `${cleanOrigin}/favicon-192.png${verSuffix}`,
         image: `${cleanOrigin}/og-share.jpg${verSuffix}`,
         description: brand?.seoDescription || DEFAULT_SEO_CONFIG.seoDescription,
+        ...(brand?.shopPhone ? { telephone: brand.shopPhone } : {}),
+        ...(brand?.shopEmail ? { email: brand.shopEmail } : {}),
         address: {
           '@type': 'PostalAddress',
           ...(brand?.shopAddress ? { streetAddress: brand.shopAddress } : {}),
           addressLocality: 'Manila',
+          addressRegion: 'Metro Manila',
           addressCountry: 'PH',
+        },
+        geo: {
+          '@type': 'GeoCoordinates',
+          latitude: geoLat,
+          longitude: geoLng,
         },
         ...(brand?.mapUrl ? { hasMap: brand.mapUrl } : {}),
         servesCuisine: 'Vietnamese',
         priceRange: '$$',
         openingHours: 'Mo-Su 00:00-24:00',
-        areaServed: ['Metro Manila', 'Pasay', 'Makati', 'Philippines'],
-        sameAs: [
-          'https://t.me/sakitchen7777',
-          'https://t.me/sakitchenmanila',
-          'https://www.facebook.com/sakitchen7777/',
-          'https://www.tiktok.com/@sakitchen7777',
-          'https://www.checkluadao.online/shops/-P6YqC6_2dnzVXOk1UkM',
+        openingHoursSpecification: [
+          {
+            '@type': 'OpeningHoursSpecification',
+            dayOfWeek: [
+              'Monday',
+              'Tuesday',
+              'Wednesday',
+              'Thursday',
+              'Friday',
+              'Saturday',
+              'Sunday',
+            ],
+            opens: '00:00',
+            closes: '23:59',
+          },
         ],
+        areaServed: ['Metro Manila', 'Pasay', 'Makati', 'Malate', 'BGC', 'Parañaque', 'Philippines'],
+        sameAs: sameAsList,
       },
     ],
   }

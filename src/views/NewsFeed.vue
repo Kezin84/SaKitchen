@@ -12,7 +12,7 @@ import {
 import { resolveBrandAssets } from '@/utils/brandAssets.js'
 import { normalizeThemeConfig, buildStorefrontThemeVars } from '@/utils/storefrontTheme.js'
 import { syncProductWithI18n } from '@/utils/i18nData.js'
-import { slugifyVi } from '@/utils/blogSeo.js'
+import { buildProductPath, DEFAULT_INDEX_ROBOTS } from '@/utils/catalogSeo.js'
 import {
   BANNER_CLICK_ACTIONS,
   isBannerActive,
@@ -443,8 +443,7 @@ function formatDishPrice(dish) {
 
 function getDishOrderRoute(dish) {
   if (!dish?.Ma_hang) return menuBackLink.value
-  const slug = slugifyVi(dish.Ten_hang || '') || 'mon'
-  return `/${currentLang.value}/${slug}/${encodeURIComponent(dish.Ma_hang)}`
+  return buildProductPath(dish, currentLang.value)
 }
 
 function ambientBgStyle(url) {
@@ -779,6 +778,9 @@ function setPostCardRef(el, postId) {
 }
 
 function updateDocumentMeta() {
+  const robotsMeta = document.querySelector('meta[name="robots"]')
+  if (robotsMeta) robotsMeta.setAttribute('content', DEFAULT_INDEX_ROBOTS)
+
   const detail = activeDetailPost.value
   if (detail) {
     const snippet = stripFeedCaptionToPlainText(detail.Content).replace(/\s+/g, ' ').trim()
@@ -1026,17 +1028,17 @@ onUnmounted(() => {
         >
           <!-- PARTNER ECOSYSTEM -->
           <div v-if="activePartners.length" class="nfs-widget is-compact-partners">
-            <h3 class="nfs-title">
+            <h2 class="nfs-title">
               <i class="ri-links-fill"></i>
               <span>{{ $t('contact.ecosystem') }}</span>
-            </h3>
+            </h2>
             <div class="nfs-partner-list">
               <a
                 v-for="(pt, idx) in activePartners"
                 :key="pt.ID"
                 :href="pt.normalizedUrl"
                 target="_blank"
-                rel="noopener noreferrer"
+                rel="nofollow noopener noreferrer"
                 class="nfs-partner-card"
                 :style="getPartnerCardStyle(pt.Bg_color, idx)"
               >
@@ -1080,7 +1082,7 @@ onUnmounted(() => {
                 :key="'nf-ad-link-' + activeFeedVertAd.ID"
                 :href="activeFeedVertAd.normalizedLink"
                 target="_blank"
-                rel="noopener noreferrer"
+                rel="sponsored nofollow noopener noreferrer"
                 class="nfs-ad-card"
               >
                 <div
@@ -1162,6 +1164,10 @@ onUnmounted(() => {
 
         <!-- ================= CENTER COLUMN: POSTS ONLY ================= -->
         <div class="nf-timeline-col">
+          <h1 class="nf-page-h1">
+            {{ $t('feed.pageTitle') }} — {{ brand.siteName }}
+          </h1>
+
           <!-- COMPACT FILTER & SEARCH BAR -->
           <div
             class="nf-feed-toolbar"
@@ -1237,7 +1243,7 @@ onUnmounted(() => {
               :key="'mob-pt-' + pt.ID"
               :href="pt.normalizedUrl"
               target="_blank"
-              rel="noopener noreferrer"
+              rel="nofollow noopener noreferrer"
               class="nf-mob-pt-pill"
               :style="getPartnerCardStyle(pt.Bg_color, idx)"
             >
@@ -1550,7 +1556,7 @@ onUnmounted(() => {
                   :key="'mob-ad-link-' + activeFeedVertAd.ID"
                   :href="activeFeedVertAd.normalizedLink"
                   target="_blank"
-                  rel="noopener noreferrer"
+                  rel="sponsored nofollow noopener noreferrer"
                   class="nf-mia-body"
                 >
                   <div
@@ -1626,10 +1632,10 @@ onUnmounted(() => {
         <aside class="nf-sidebar-col nf-right-sidebar">
           <!-- CHECK SCAM TRUST WIDGET -->
           <div class="nfs-widget nfs-scam-widget">
-            <h3 class="nfs-title">
+            <h2 class="nfs-title">
               <i class="ri-shield-check-fill"></i>
               <span>{{ $t('footer.safetyTitle') }}</span>
-            </h3>
+            </h2>
             <div class="nfs-scam-list">
               <a
                 v-for="item in checkScamItems"
@@ -1651,10 +1657,10 @@ onUnmounted(() => {
 
           <!-- POPULAR DISHES WIDGET (OPENS IN NEW TAB) -->
           <div v-if="sidebarDishes.length" class="nfs-widget">
-            <h3 class="nfs-title">
+            <h2 class="nfs-title">
               <i class="ri-restaurant-2-fill"></i>
               <span>{{ $t('feed.sidebarHotTitle') }}</span>
-            </h3>
+            </h2>
             <div class="nfs-dish-list">
               <a
                 v-for="dish in sidebarDishes"
@@ -2060,7 +2066,7 @@ onUnmounted(() => {
               v-if="lightbox.linkUrl"
               :href="lightbox.linkUrl"
               target="_blank"
-              rel="noopener noreferrer"
+              rel="nofollow noopener noreferrer"
               class="nfl-open-link-btn"
               @click.stop
             >
@@ -2599,6 +2605,16 @@ onUnmounted(() => {
 }
 
 /* COMPACT FEED TOOLBAR (CENTER TOP - UNCLIPPED ON PC) */
+.nf-page-h1 {
+  margin: 0 0 8px;
+  padding: 0 4px;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--nf-heading);
+  letter-spacing: -0.2px;
+}
+
 .nf-feed-toolbar {
   background: var(--nf-card-bg);
   border: 1px solid var(--nf-border);
@@ -4344,7 +4360,17 @@ onUnmounted(() => {
   }
 
   /* STICKY 1-ROW FILTER STRIP + COLLAPSIBLE SEARCH */
-  .nf-feed-toolbar {
+  .nf-page-h1 {
+  margin: 0 0 8px;
+  padding: 0 4px;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--nf-heading);
+  letter-spacing: -0.2px;
+}
+
+.nf-feed-toolbar {
     position: sticky;
     top: 56px;
     z-index: 44;

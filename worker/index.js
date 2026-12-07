@@ -23,16 +23,40 @@ import {
   buildBlogListJsonLd,
 } from '../src/utils/blogSeo.js'
 import { stripFeedCaptionToPlainText } from '../src/utils/feedCaption.js'
+import {
+  CATALOG_LANGS,
+  ACCEPTED_CATEGORY_PREFIXES,
+  isProductPubliclyVisible,
+  normalizeDisplayConfigLite,
+  buildCatalogCategoryTreesByLang,
+  buildCategoryPathBySlugs,
+  buildCategoryAlternatesFromTrees,
+  buildHomeAlternates,
+  buildProductPath,
+  buildProductUrl,
+  buildProductAlternates,
+  findCatalogCategoryByUrlParams,
+  findCatalogProductByUrlParams,
+  buildStorefrontHomeSeo,
+  buildCategorySeoData,
+  buildProductSeoData,
+  buildNoscriptStorefrontHomeHtml,
+  buildNoscriptCategoryHtml,
+  buildNoscriptProductHtml,
+} from '../src/utils/catalogSeo.js'
 
 const FIREBASE_RTDB_BASE =
   'https://sakitchen-default-rtdb.asia-southeast1.firebasedatabase.app'
 const BRAND_CACHE_TTL_MS = 60 * 1000
 const BLOG_CACHE_TTL_MS = 60 * 1000
+const CATALOG_CACHE_TTL_MS = 60 * 1000
 
 let cachedBrand = null
 let cachedBrandAt = 0
 let cachedBlog = null
 let cachedBlogAt = 0
+let cachedCatalog = null
+let cachedCatalogAt = 0
 
 function pickFirstRow(rawObj) {
   if (!rawObj || typeof rawObj !== 'object') return null
@@ -139,6 +163,60 @@ async function getLiveBlogData(env, forceRefresh = false) {
   return resolved
 }
 
+async function getLiveCatalogData(env, forceRefresh = false) {
+  const now = Date.now()
+  if (!forceRefresh && cachedCatalog && now - cachedCatalogAt < CATALOG_CACHE_TTL_MS) {
+    return cachedCatalog
+  }
+
+  const dbBase = String(env?.FIREBASE_DATABASE_URL || FIREBASE_RTDB_BASE).replace(/\/+$/, '')
+  const [hangHoaRaw, displayRaw] = await Promise.all([
+    fetchJsonWithTimeout(`${dbBase}/hang_hoa.json`, 3500),
+    fetchJsonWithTimeout(`${dbBase}/display_config.json`, 2500),
+  ])
+
+  if (hangHoaRaw === null && cachedCatalog) {
+    return cachedCatalog
+  }
+
+  const seenCodes = new Set()
+  const items = rawObjectToList(hangHoaRaw).filter((row) => {
+    if (!isProductPubliclyVisible(row)) return false
+    const code = String(row.Ma_hang || '').trim()
+    if (code) {
+      if (seenCodes.has(code)) return false
+      seenCodes.add(code)
+    }
+    return true
+  })
+
+  const displayConfig = normalizeDisplayConfigLite(displayRaw)
+  const resolved = {
+    items,
+    displayConfig,
+    loaded: hangHoaRaw !== null,
+  }
+
+  if (hangHoaRaw !== null) {
+    cachedCatalog = resolved
+    cachedCatalogAt = now
+  }
+  return resolved
+}
+
+function decodePathSafe(pathStr = '') {
+  return String(pathStr || '')
+    .split('/')
+    .map((seg) => {
+      try {
+        return decodeURIComponent(seg)
+      } catch {
+        return seg
+      }
+    })
+    .join('/')
+}
+
 async function proxyRemoteBrandImage(targetUrl, fallbackContentType, request, env) {
   const cleanTarget = String(targetUrl || '').trim()
   if (cleanTarget && /^https?:\/\//i.test(cleanTarget)) {
@@ -239,45 +317,125 @@ function escapeXml(str = '') {
     .replace(/'/g, '&apos;')
 }
 
-function buildDynamicSitemapResponse(blogData, origin = 'https://sakitchen.shop') {
+function buildDynamicSitemapResponse(blogData, catalogData, origin = 'https://sakitchen.shop') {
   const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
   const today = formatXmlDate(Date.now())
-  const staticUrls = [
-    { loc: `${cleanOrigin}/`, changefreq: 'daily', priority: '1.0', lastmod: today },
-    { loc: `${cleanOrigin}/vi`, changefreq: 'daily', priority: '1.0', lastmod: today },
-    { loc: `${cleanOrigin}/en`, changefreq: 'daily', priority: '0.8', lastmod: today },
-    { loc: `${cleanOrigin}/zh-CN`, changefreq: 'daily', priority: '0.8', lastmod: today },
-    { loc: `${cleanOrigin}/fil`, changefreq: 'daily', priority: '0.8', lastmod: today },
-    { loc: `${cleanOrigin}/ko`, changefreq: 'daily', priority: '0.8', lastmod: today },
+  const homeAlternates = buildHomeAlternates(cleanOrigin)
+
+  const urls = [
+    { loc: `${cleanOrigin}/`, changefreq: 'daily', priority: '1.0', lastmod: today, alternates: homeAlternates },
+    ...CATALOG_LANGS.map((lang) => ({
+      loc: `${cleanOrigin}/${lang}`,
+      changefreq: 'daily',
+      priority: lang === 'vi' ? '1.0' : lang === 'en' ? '0.9' : '0.85',
+      lastmod: today,
+      alternates: homeAlternates,
+    })),
     { loc: `${cleanOrigin}/welcome`, changefreq: 'weekly', priority: '0.7', lastmod: today },
+    { loc: `${cleanOrigin}/bang-tin`, changefreq: 'daily', priority: '0.8', lastmod: today },
     { loc: `${cleanOrigin}/blog`, changefreq: 'daily', priority: '0.9', lastmod: today },
   ]
 
-  const postUrls = (blogData?.posts || [])
-    .filter((post) => !String(post.Robots || '').toLowerCase().includes('noindex'))
-    .map((post) => ({
+  // Blog posts
+  for (const post of blogData?.posts || []) {
+    if (String(post.Robots || '').toLowerCase().includes('noindex')) continue
+    urls.push({
       loc: `${cleanOrigin}/blog/${encodeURIComponent(post.Slug)}`,
       changefreq: 'weekly',
       priority: '0.8',
       lastmod: formatXmlDate(post.Updated_at || post.Published_at || post.Created_at),
-    }))
+    })
+  }
 
-  const allUrls = [...staticUrls, ...postUrls]
-  const body = allUrls
-    .map(
-      (u) =>
+  // Categories & Subcategories across all 5 languages (auto-generated from live DB)
+  const items = Array.isArray(catalogData?.items) ? catalogData.items : []
+  const displayConfig = catalogData?.displayConfig || null
+  if (items.length > 0) {
+    const treesByLang = buildCatalogCategoryTreesByLang(items, displayConfig)
+    const catAltsCache = new Map()
+    const getCatAlts = (parentViKey, subViKey = '') => {
+      const cacheKey = `${parentViKey}::${subViKey}`
+      if (!catAltsCache.has(cacheKey)) {
+        catAltsCache.set(
+          cacheKey,
+          buildCategoryAlternatesFromTrees(treesByLang, parentViKey, subViKey, cleanOrigin),
+        )
+      }
+      return catAltsCache.get(cacheKey)
+    }
+
+    for (const lang of CATALOG_LANGS) {
+      const tree = treesByLang[lang] || []
+      for (const cat of tree) {
+        urls.push({
+          loc: `${cleanOrigin}${buildCategoryPathBySlugs(lang, cat.slug, '')}`,
+          changefreq: 'daily',
+          priority: lang === 'vi' ? '0.9' : '0.8',
+          lastmod: today,
+          alternates: getCatAlts(cat.viKey, ''),
+        })
+        for (const sub of cat.subCategories || []) {
+          urls.push({
+            loc: `${cleanOrigin}${buildCategoryPathBySlugs(lang, cat.slug, sub.slug)}`,
+            changefreq: 'daily',
+            priority: lang === 'vi' ? '0.85' : '0.75',
+            lastmod: today,
+            alternates: getCatAlts(cat.viKey, sub.viKey),
+          })
+        }
+      }
+    }
+
+    // Products across all 5 languages (auto-generated from live DB)
+    for (const item of items) {
+      const alternates = buildProductAlternates(item, cleanOrigin)
+      const lastmod = formatXmlDate(item.Updated_at || item.Top_at || Date.now())
+      for (const lang of CATALOG_LANGS) {
+        urls.push({
+          loc: buildProductUrl(item, lang, cleanOrigin),
+          changefreq: 'weekly',
+          priority: lang === 'vi' ? '0.8' : '0.7',
+          lastmod,
+          alternates,
+        })
+      }
+    }
+  }
+
+  const seenLocs = new Set()
+  const uniqueUrls = []
+  for (const u of urls) {
+    if (!u.loc || seenLocs.has(u.loc)) continue
+    seenLocs.add(u.loc)
+    uniqueUrls.push(u)
+  }
+
+  const body = uniqueUrls
+    .map((u) => {
+      const altLines =
+        Array.isArray(u.alternates) && u.alternates.length
+          ? '\n' +
+            u.alternates
+              .map(
+                (a) =>
+                  `    <xhtml:link rel="alternate" hreflang="${escapeXml(a.hreflang)}" href="${escapeXml(a.href)}" />`,
+              )
+              .join('\n')
+          : ''
+      return (
         `  <url>\n` +
         `    <loc>${escapeXml(u.loc)}</loc>\n` +
         `    <lastmod>${u.lastmod}</lastmod>\n` +
         `    <changefreq>${u.changefreq}</changefreq>\n` +
-        `    <priority>${u.priority}</priority>\n` +
-        `  </url>`,
-    )
+        `    <priority>${u.priority}</priority>${altLines}\n` +
+        `  </url>`
+      )
+    })
     .join('\n')
 
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n` +
     `${body}\n` +
     `</urlset>\n`
 
@@ -372,6 +530,8 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
   const appleHref = `/apple-touch-icon.png?v=${v}`
   const manifestHref = `/manifest.webmanifest?v=${v}`
 
+  const htmlLang = seoOverride?.lang || 'vi'
+  const ogLocale = seoOverride?.ogLocale || 'vi_VN'
   const seoTitle = seoOverride?.title || brand.seoTitle
   const seoDescription = seoOverride?.description || brand.seoDescription
   const seoKeywords = seoOverride?.keywords || brand.seoKeywords
@@ -382,8 +542,23 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
   const jsonLdObj = seoOverride?.jsonLd || buildSeoJsonLdGraph(brand, origin)
   const jsonLdStr = JSON.stringify(jsonLdObj)
   const noscriptHtml = seoOverride?.noscriptHtml || ''
+  const hreflangTagsHtml =
+    Array.isArray(seoOverride?.alternates) && seoOverride.alternates.length
+      ? '\n  ' +
+        seoOverride.alternates
+          .map(
+            (a) =>
+              `<link rel="alternate" hreflang="${escapeHtml(a.hreflang)}" href="${escapeHtml(a.href)}" />`,
+          )
+          .join('\n  ')
+      : ''
 
   let rewriter = new HTMLRewriter()
+    .on('html', {
+      element(el) {
+        el.setAttribute('lang', htmlLang)
+      },
+    })
     .on('title#page-title', {
       element(el) {
         el.setInnerContent(seoTitle)
@@ -407,6 +582,9 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
     .on('link[rel="canonical"]', {
       element(el) {
         el.setAttribute('href', canonicalUrl)
+        if (hreflangTagsHtml) {
+          el.after(hreflangTagsHtml, { html: true })
+        }
       },
     })
     .on('meta[property="og:type"]', {
@@ -432,6 +610,11 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
     .on('meta[property="og:site_name"]', {
       element(el) {
         el.setAttribute('content', brand.siteName)
+      },
+    })
+    .on('meta[property="og:locale"]', {
+      element(el) {
+        el.setAttribute('content', ogLocale)
       },
     })
     .on('meta[property="og:image"]', {
@@ -566,10 +749,14 @@ export default {
       })
     }
 
-    // Dynamic XML Sitemap (Storefront + All Published Blog Posts)
+    // Dynamic XML Sitemap (Storefront 5 langs + All Categories + All Products + Published Blog Posts)
     if (pathname === '/sitemap.xml') {
-      const blogData = await getLiveBlogData(env, url.searchParams.has('refresh'))
-      return buildDynamicSitemapResponse(blogData, url.origin)
+      const forceRefresh = url.searchParams.has('refresh')
+      const [blogData, catalogData] = await Promise.all([
+        getLiveBlogData(env, forceRefresh),
+        getLiveCatalogData(env, forceRefresh),
+      ])
+      return buildDynamicSitemapResponse(blogData, catalogData, url.origin)
     }
 
     // Dynamic PWA Manifest & Brand Icons
@@ -715,7 +902,186 @@ export default {
           })
         }
 
-        // Default Storefront HTML Rewrite (preserve clean route canonical so sitemap URLs self-canonicalize)
+        // 5-Language Storefront Home, Category & Product SSR SEO
+        const segments = pathname === '/' ? [] : pathname.slice(1).split('/').filter(Boolean)
+        const isStorefrontCatalogRoute =
+          pathname === '/' || (segments.length >= 1 && CATALOG_LANGS.includes(segments[0]))
+
+        if (isStorefrontCatalogRoute) {
+          const activeLang = segments[0] || 'vi'
+          const [brand, catalog] = await Promise.all([
+            getLiveBrandConfig(env),
+            getLiveCatalogData(env),
+          ])
+          const hasSensitiveQuery =
+            url.searchParams.has('order') || url.searchParams.has('tgWebAppStartParam')
+
+          // 1) Storefront Home: / or /:lang
+          if (segments.length <= 1) {
+            const homeSeo = buildStorefrontHomeSeo(brand, activeLang, url.origin, {
+              rawItems: catalog.items,
+              displayConfig: catalog.displayConfig,
+              isRootPath: pathname === '/',
+            })
+            const noscriptHtml = buildNoscriptStorefrontHomeHtml(brand, {
+              rawItems: catalog.items,
+              displayConfig: catalog.displayConfig,
+              lang: activeLang,
+              origin: url.origin,
+            })
+            return rewritePageHtml(assetRes, brand, url.origin, {
+              ...homeSeo,
+              noscriptHtml,
+            })
+          }
+
+          // 1b) Bare category prefix (/:lang/danh-muc or /:lang/category) -> redirect cleanly to /:lang
+          if (segments.length === 2 && ACCEPTED_CATEGORY_PREFIXES.includes(segments[1])) {
+            if (!hasSensitiveQuery) {
+              return Response.redirect(`${url.origin}/${activeLang}${url.search}`, 301)
+            }
+          }
+
+          // 2) Category & Subcategory Pages: /:lang/(danh-muc|category)/:categorySlug/:subCategorySlug?
+          if (
+            segments.length >= 3 &&
+            segments.length <= 4 &&
+            ACCEPTED_CATEGORY_PREFIXES.includes(segments[1])
+          ) {
+            const catMatch = findCatalogCategoryByUrlParams(
+              catalog.items,
+              catalog.displayConfig,
+              activeLang,
+              {
+                categorySlug: segments[2] || '',
+                subCategorySlug: segments[3] || '',
+              },
+            )
+            if (catMatch) {
+              if (
+                !hasSensitiveQuery &&
+                decodePathSafe(pathname) !== decodePathSafe(catMatch.canonicalPath)
+              ) {
+                return Response.redirect(
+                  `${url.origin}${catMatch.canonicalPath}${url.search}`,
+                  301,
+                )
+              }
+              const catSeo = buildCategorySeoData(catMatch, {
+                rawItems: catalog.items,
+                displayConfig: catalog.displayConfig,
+                brand,
+                origin: url.origin,
+              })
+              const noscriptHtml = buildNoscriptCategoryHtml(catMatch, catSeo, {
+                brand,
+                origin: url.origin,
+              })
+              return rewritePageHtml(assetRes, brand, url.origin, {
+                ...catSeo,
+                noscriptHtml,
+              })
+            }
+
+            if (catalog.loaded) {
+              const notFoundRes = new Response(assetRes.body, {
+                status: 404,
+                headers: assetRes.headers,
+              })
+              return rewritePageHtml(notFoundRes, brand, url.origin, {
+                lang: activeLang,
+                title: `Không tìm thấy danh mục - ${brand.siteName}`,
+                description: `Danh mục bạn tìm hiện không tồn tại trên ${brand.siteName}.`,
+                robots: 'noindex, nofollow',
+                canonical: `${url.origin}/${activeLang}`,
+                ogType: 'website',
+              })
+            }
+          }
+
+          // 3) Product Pages: /:lang/:productSlug/:productId | /:lang/:productSlug | legacy 4-segment URL
+          if (segments.length >= 2 && segments.length <= 4) {
+            const prodParams =
+              segments.length === 4
+                ? {
+                    parentSlug: segments[1],
+                    subSlug: segments[2],
+                    productSlug: segments[3],
+                    productId: '',
+                  }
+                : segments.length === 3
+                  ? { productSlug: segments[1], productId: segments[2] }
+                  : { productSlug: segments[1], productId: '' }
+
+            const product = findCatalogProductByUrlParams(catalog.items, prodParams, activeLang)
+            if (product) {
+              const canonicalPath = buildProductPath(product, activeLang)
+              if (
+                !hasSensitiveQuery &&
+                decodePathSafe(pathname) !== decodePathSafe(canonicalPath)
+              ) {
+                return Response.redirect(`${url.origin}${canonicalPath}${url.search}`, 301)
+              }
+              const prodSeo = buildProductSeoData(product, {
+                displayConfig: catalog.displayConfig,
+                brand,
+                lang: activeLang,
+                origin: url.origin,
+              })
+              const noscriptHtml = buildNoscriptProductHtml(product, prodSeo, {
+                rawItems: catalog.items,
+                displayConfig: catalog.displayConfig,
+                brand,
+                origin: url.origin,
+              })
+              return rewritePageHtml(assetRes, brand, url.origin, {
+                ...prodSeo,
+                noscriptHtml,
+              })
+            }
+
+            if (catalog.loaded) {
+              const notFoundRes = new Response(assetRes.body, {
+                status: 404,
+                headers: assetRes.headers,
+              })
+              return rewritePageHtml(notFoundRes, brand, url.origin, {
+                lang: activeLang,
+                title: `Không tìm thấy món ăn - ${brand.siteName}`,
+                description: `Món ăn bạn tìm không tồn tại hoặc đã ngừng phục vụ tại ${brand.siteName}.`,
+                robots: 'noindex, nofollow',
+                canonical: `${url.origin}/${activeLang}`,
+                ogType: 'website',
+              })
+            }
+          }
+
+          // 4) Deep unknown storefront paths (5+ segments) -> 404 soft-404 protection
+          if (segments.length > 4 && catalog.loaded) {
+            const notFoundRes = new Response(assetRes.body, {
+              status: 404,
+              headers: assetRes.headers,
+            })
+            return rewritePageHtml(notFoundRes, brand, url.origin, {
+              lang: activeLang,
+              title: `Không tìm thấy trang - ${brand.siteName}`,
+              description: `Trang bạn tìm không tồn tại trên ${brand.siteName}.`,
+              robots: 'noindex, nofollow',
+              canonical: `${url.origin}/${activeLang}`,
+              ogType: 'website',
+            })
+          }
+
+          // Fallback if catalog hasn't loaded (e.g. transient Firebase error)
+          const homeSeo = buildStorefrontHomeSeo(brand, activeLang, url.origin, {
+            rawItems: catalog.items,
+            displayConfig: catalog.displayConfig,
+            isRootPath: pathname === '/',
+          })
+          return rewritePageHtml(assetRes, brand, url.origin, homeSeo)
+        }
+
+        // Default Storefront HTML Rewrite (e.g. /welcome)
         const brand = await getLiveBrandConfig(env)
         const storefrontCanonical = pathname === '/' ? `${url.origin}/` : `${url.origin}${pathname}`
         return rewritePageHtml(assetRes, brand, url.origin, {

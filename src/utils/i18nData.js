@@ -201,6 +201,7 @@ export function toUrlSlug(rawText, fallback = '') {
   const slug = text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .replace(/đ/g, 'd')
     .replace(/Đ/g, 'D')
     .toLowerCase()

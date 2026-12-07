@@ -185,6 +185,12 @@ const router = createRouter({
     },
 
     {
+      path: '/:lang/:catPrefix(danh-muc|category)/:categorySlug/:subCategorySlug?',
+      name: 'menu-category',
+      component: MenuOnline,
+      beforeEnter: menuLangGuard,
+    },
+    {
       path: '/:lang/:productSlug?/:productId?',
       name: 'menu-online',
       component: MenuOnline,

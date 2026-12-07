@@ -293,7 +293,11 @@
                 }"
                 @click="selectCategory(c)"
               >
-                <span class="cat-label-text">{{ c }}</span>
+                <a
+                  :href="getCategoryHref(c)"
+                  class="cat-label-text sa-plain-link"
+                  @click.stop.prevent="selectCategory(c)"
+                >{{ c }}</a>
                 <button
                   v-if="getHierarchySubCategories(c).length"
                   type="button"
@@ -309,24 +313,24 @@
                 v-if="getHierarchySubCategories(c).length && isCatParentExpanded(c)"
                 class="sub-cat-tree"
               >
-                <button
-                  type="button"
+                <a
+                  :href="getCategoryHref(c, '')"
                   class="sub-cat-tree-item"
                   :class="{ active: c === currentCategory && !currentSubCategory }"
-                  @click.stop="selectParentAndSub(c, '')"
+                  @click.stop.prevent="selectParentAndSub(c, '')"
                 >
                   <span>{{ $t('filter.all') }}</span>
-                </button>
-                <button
+                </a>
+                <a
                   v-for="sub in getHierarchySubCategories(c)"
                   :key="'side-sub-' + c + '-' + sub.label"
-                  type="button"
+                  :href="getCategoryHref(c, sub.label)"
                   class="sub-cat-tree-item"
                   :class="{ active: c === currentCategory && currentSubCategory === sub.label }"
-                  @click.stop="selectParentAndSub(c, sub.label)"
+                  @click.stop.prevent="selectParentAndSub(c, sub.label)"
                 >
                   <span>{{ sub.label }}</span>
-                </button>
+                </a>
               </div>
             </div>
           </div>
@@ -656,21 +660,21 @@
             </button>
 
             <div class="sct-cat-scroll" ref="catScrollRef">
-              <button
+              <a
                 v-for="c in categories"
                 :key="'desk-cat-' + c"
-                type="button"
+                :href="getCategoryHref(c)"
                 class="sct-cat-pill"
                 :class="{
                   active: c === currentCategory,
                   sale: c === 'Sale',
                   'is-parent-cat': isParentCategoryEntry(c)
                 }"
-                @click="selectCategory(c)"
+                @click.prevent="selectCategory(c)"
               >
                 <i v-if="c === 'Sale'" class="ri-fire-fill"></i>
                 <span>{{ c }}</span>
-              </button>
+              </a>
             </div>
 
             <button
@@ -701,20 +705,20 @@
                 <span class="sct-alpha-badge">{{ displayConfig.categoryOrder.length ? 'Thứ tự' : 'A → Z' }}</span>
               </div>
               <div class="sct-all-cats-grid">
-                <button
+                <a
                   v-for="c in standaloneCategories"
                   :key="'drop-cat-' + c"
-                  type="button"
+                  :href="getCategoryHref(c)"
                   class="sct-cat-pill"
                   :class="{
                     active: c === currentCategory && !currentSubCategory,
                     sale: c === 'Sale'
                   }"
-                  @click="selectCategory(c)"
+                  @click.prevent="selectCategory(c)"
                 >
                   <i v-if="c === 'Sale'" class="ri-fire-fill"></i>
                   <span>{{ c }}</span>
-                </button>
+                </a>
               </div>
               <div
                 v-if="parentCategoriesWithSubs.length"
@@ -726,31 +730,31 @@
                   class="sct-parent-group-card"
                 >
                   <div class="sct-parent-group-head">
-                    <button
-                      type="button"
+                    <a
+                      :href="getCategoryHref(pNode.label, '')"
                       class="sct-cat-pill sct-parent-head-pill is-parent-cat"
                       :class="{
                         active: pNode.label === currentCategory && !currentSubCategory,
                         'is-parent-active': pNode.label === currentCategory && Boolean(currentSubCategory)
                       }"
-                      @click="selectParentAndSub(pNode.label, '')"
+                      @click.prevent="selectParentAndSub(pNode.label, '')"
                     >
                       <i class="ri-folder-3-line"></i>
                       <span>{{ pNode.label }}</span>
-                    </button>
+                    </a>
                     <span class="sct-parent-subcount">{{ pNode.subCategories.length }}</span>
                   </div>
                   <div class="sct-all-cats-grid">
-                    <button
+                    <a
                       v-for="sub in pNode.subCategories"
                       :key="'drop-sub-' + pNode.label + '-' + sub.label"
-                      type="button"
+                      :href="getCategoryHref(pNode.label, sub.label)"
                       class="sct-cat-pill is-sub-pill"
                       :class="{ active: pNode.label === currentCategory && currentSubCategory === sub.label }"
-                      @click="selectParentAndSub(pNode.label, sub.label)"
+                      @click.prevent="selectParentAndSub(pNode.label, sub.label)"
                     >
                       <span>{{ sub.label }}</span>
-                    </button>
+                    </a>
                   </div>
                 </div>
               </div>
@@ -764,24 +768,24 @@
               <span>{{ currentCategory }}:</span>
             </span>
             <div class="sct-subcat-scroll">
-              <button
-                type="button"
+              <a
+                :href="getCategoryHref(currentCategory, '')"
                 class="sct-cat-pill is-sub-pill"
                 :class="{ active: !currentSubCategory }"
-                @click="selectSubCategory('')"
+                @click.prevent="selectSubCategory('')"
               >
                 <span>{{ $t('filter.all') }}</span>
-              </button>
-              <button
+              </a>
+              <a
                 v-for="sub in subCategories"
                 :key="'desk-sub-' + sub"
-                type="button"
+                :href="getCategoryHref(currentCategory, sub)"
                 class="sct-cat-pill is-sub-pill"
                 :class="{ active: currentSubCategory === sub }"
-                @click="selectSubCategory(sub)"
+                @click.prevent="selectSubCategory(sub)"
               >
                 <span>{{ sub }}</span>
-              </button>
+              </a>
             </div>
           </div>
         </div>
@@ -909,41 +913,41 @@
 
       <!-- MOBILE HORIZONTAL A-Z CATEGORY STRIP ON HOME -->
       <div v-if="isMobile && categories.length" class="mobile-cat-strip">
-        <button
+        <a
           v-for="c in categories"
           :key="'mob-cat-' + c"
-          type="button"
+          :href="getCategoryHref(c)"
           class="sct-cat-pill mob-cat-pill"
           :class="{
             active: c === currentCategory,
             sale: c === 'Sale',
             'is-parent-cat': isParentCategoryEntry(c)
           }"
-          @click="selectCategory(c)"
+          @click.prevent="selectCategory(c)"
         >
           <i v-if="c === 'Sale'" class="ri-fire-fill"></i>
           <span>{{ c }}</span>
-        </button>
+        </a>
       </div>
       <div v-if="isMobile && subCategories.length" class="mobile-cat-strip is-sub-strip">
-        <button
-          type="button"
+        <a
+          :href="getCategoryHref(currentCategory, '')"
           class="sct-cat-pill mob-cat-pill is-sub-pill"
           :class="{ active: !currentSubCategory }"
-          @click="selectSubCategory('')"
+          @click.prevent="selectSubCategory('')"
         >
           <span>{{ $t('filter.all') }}</span>
-        </button>
-        <button
+        </a>
+        <a
           v-for="sub in subCategories"
           :key="'mob-sub-' + sub"
-          type="button"
+          :href="getCategoryHref(currentCategory, sub)"
           class="sct-cat-pill mob-cat-pill is-sub-pill"
           :class="{ active: currentSubCategory === sub }"
-          @click="selectSubCategory(sub)"
+          @click.prevent="selectSubCategory(sub)"
         >
           <span>{{ sub }}</span>
-        </button>
+        </a>
       </div>
 
       <!-- DESKTOP FILTER & SORT BAR (TIER 2 - INCLUDES VIEW MODE SWITCHER) -->
@@ -1160,7 +1164,13 @@
 
               <div class="info">
                 <!-- TÊN -->
-                <h4 class="name">{{ entry.item.Ten_hang }}</h4>
+                <h4 class="name">
+                  <a
+                    :href="getProductHref(entry.item)"
+                    class="sa-plain-link"
+                    @click.stop.prevent="openDetail(entry.item)"
+                  >{{ entry.item.Ten_hang }}</a>
+                </h4>
 
                 <!-- MÔ TẢ -->
                 <p v-if="String(entry.item.Mo_ta || '').trim()" class="desc">
@@ -1183,6 +1193,7 @@
                   </div>
 
                   <a
+                    :href="getProductHref(entry.item)"
                     class="detail-link"
                     @click.stop.prevent="openDetail(entry.item)"
                   >
@@ -1346,7 +1357,11 @@
               @click="openDetail(item)"
             >
               <div class="mb-name-wrap">
-                <span class="mb-name">
+                <a
+                  :href="getProductHref(item)"
+                  class="mb-name sa-plain-link"
+                  @click.stop.prevent="openDetail(item)"
+                >
                   <template v-if="keyword">
                     <template v-for="(seg, sIdx) in getSearchHighlights(item.Ten_hang, keyword)" :key="sIdx">
                       <mark v-if="seg.match" class="mb-hl">{{ seg.text }}</mark>
@@ -1354,7 +1369,7 @@
                     </template>
                   </template>
                   <template v-else>{{ item.Ten_hang }}</template>
-                </span>
+                </a>
                 <span v-if="isDiscount(item)" class="mb-sale-tag">
                   -{{ discountPercent(item) }}%
                 </span>
@@ -1473,18 +1488,18 @@
 
       <!-- MOBILE: SEO STOREFRONT INTRO BOX + 3 CHECKSCAM BUTTONS (UNCHANGED ON MOBILE) -->
       <section
-        v-if="isMobile && (brandAssets.seoH1 || brandAssets.seoIntro)"
+        v-if="isMobile && (activeSeoBox.h1 || activeSeoBox.intro)"
         class="storefront-seo-box"
         aria-label="Storefront overview"
       >
-        <h1 v-if="!selectedItem && brandAssets.seoH1" class="seo-box-h1">
-          {{ brandAssets.seoH1 }}
+        <h1 v-if="!selectedItem && activeSeoBox.h1" class="seo-box-h1">
+          {{ activeSeoBox.h1 }}
         </h1>
-        <p v-else-if="brandAssets.seoH1" class="seo-box-h1">
-          {{ brandAssets.seoH1 }}
+        <p v-else-if="activeSeoBox.h1" class="seo-box-h1">
+          {{ activeSeoBox.h1 }}
         </p>
-        <p v-if="brandAssets.seoIntro" class="seo-box-intro">
-          {{ brandAssets.seoIntro }}
+        <p v-if="activeSeoBox.intro" class="seo-box-intro">
+          {{ activeSeoBox.intro }}
         </p>
         <div class="seo-box-links">
           <RouterLink to="/blog" class="seo-box-blog-link">
@@ -1534,15 +1549,15 @@
               </div>
             </div>
 
-            <h1 v-if="!selectedItem && brandAssets.seoH1" class="pwf-seo-h1">
-              {{ brandAssets.seoH1 }}
+            <h1 v-if="!selectedItem && activeSeoBox.h1" class="pwf-seo-h1">
+              {{ activeSeoBox.h1 }}
             </h1>
-            <p v-else-if="brandAssets.seoH1" class="pwf-seo-h1">
-              {{ brandAssets.seoH1 }}
+            <p v-else-if="activeSeoBox.h1" class="pwf-seo-h1">
+              {{ activeSeoBox.h1 }}
             </p>
 
-            <p v-if="brandAssets.seoIntro" class="pwf-seo-intro">
-              {{ brandAssets.seoIntro }}
+            <p v-if="activeSeoBox.intro" class="pwf-seo-intro">
+              {{ activeSeoBox.intro }}
             </p>
 
             <div v-if="brandAssets.shopAddress" class="pwf-location-box">
@@ -1602,16 +1617,16 @@
             <strong class="pwf-col-title">{{ $t('footer.exploreTitle') }}</strong>
             <ul class="pwf-nav-list">
               <li>
-                <button type="button" class="pwf-nav-link" @click="onAllFilter">
+                <a :href="getCategoryHref(allCategoryLabel)" class="pwf-nav-link" @click.prevent="onAllFilter">
                   <i class="ri-restaurant-2-line"></i>
                   <span>{{ $t('menu.allCategories') }}</span>
-                </button>
+                </a>
               </li>
               <li v-for="cat in footerQuickCategories" :key="'fcat-' + cat">
-                <button type="button" class="pwf-nav-link" @click="selectCategory(cat)">
+                <a :href="getCategoryHref(cat)" class="pwf-nav-link" @click.prevent="selectCategory(cat)">
                   <i class="ri-arrow-right-s-line"></i>
                   <span>{{ cat }}</span>
-                </button>
+                </a>
               </li>
               <li>
                 <RouterLink to="/bang-tin" class="pwf-nav-link is-highlight">
@@ -1962,12 +1977,12 @@
             <span>{{ $t('menu.relatedItems') }}</span>
           </h3>
           <div class="dp-related-scroll">
-            <button
+            <a
               v-for="rel in relatedDetailItems"
               :key="'mob-rel-' + rel.Ma_hang"
-              type="button"
+              :href="getProductHref(rel)"
               class="dp-related-card"
-              @click="openDetail(rel)"
+              @click.prevent="openDetail(rel)"
             >
               <div class="dp-rel-thumb">
                 <img v-if="rel.Main_img" :src="rel.Main_img" :alt="rel.Ten_hang" loading="lazy" />
@@ -1979,7 +1994,7 @@
                   {{ formatPrice(finalPrice(rel), rel.Don_vi_tien_te) }}
                 </div>
               </div>
-            </button>
+            </a>
           </div>
         </section>
       </div>
@@ -3330,12 +3345,12 @@
           </h3>
         </div>
         <div class="dp-related-grid">
-          <button
+          <a
             v-for="rel in relatedDetailItems"
             :key="'desk-rel-' + rel.Ma_hang"
-            type="button"
+            :href="getProductHref(rel)"
             class="dp-related-card"
-            @click="openDetail(rel)"
+            @click.prevent="openDetail(rel)"
           >
             <div class="dp-rel-thumb">
               <img v-if="rel.Main_img" :src="rel.Main_img" :alt="rel.Ten_hang" loading="lazy" />
@@ -3348,7 +3363,7 @@
                 {{ formatPrice(finalPrice(rel), rel.Don_vi_tien_te) }}
               </div>
             </div>
-          </button>
+          </a>
         </div>
       </section>
     </div>
@@ -6404,12 +6419,22 @@ import {
 } from '@/utils/bannerLink'
 import {
   resolveBrandAssets,
-  buildSeoJsonLdGraph,
   toFaviconAssetUrl,
   toMobileIconAssetUrl,
   toOptimizedImageUrl,
   isBrokenImageUrl,
 } from '@/utils/brandAssets'
+import {
+  buildProductPath,
+  buildCatalogCategories,
+  buildCategoryPathByLabels,
+  findCatalogCategoryByUrlParams,
+  buildStorefrontHomeSeo,
+  buildCategorySeoData,
+  buildProductSeoData,
+  getCategoryRoutePrefix,
+  toCatalogSlug,
+} from '@/utils/catalogSeo'
 import {
   initTelegramMiniApp,
   syncTelegramMiniAppTheme,
@@ -8760,6 +8785,46 @@ function redirectToLang(lang) {
     return
   }
 
+  // Preserve active category across all 5 languages using canonical viKey mapping
+  if (activeCategoryMatch.value?.parent) {
+    const targetTree = buildCatalogCategories(rawMenu.value, displayConfig.value, lang)
+    const targetParent = targetTree.find((c) => c.viKey === activeCategoryMatch.value.parent.viKey)
+    if (targetParent) {
+      const targetSub = activeCategoryMatch.value.sub
+        ? targetParent.subCategories.find((s) => s.viKey === activeCategoryMatch.value.sub.viKey)
+        : null
+      const params = {
+        lang,
+        catPrefix: getCategoryRoutePrefix(lang),
+        categorySlug: targetParent.slug,
+      }
+      if (targetSub?.slug) {
+        params.subCategorySlug = targetSub.slug
+      }
+      router.replace({
+        name: 'menu-category',
+        params,
+        query: cleanQuery,
+      })
+      return
+    }
+  } else if (route.name === 'menu-category' && route.params.categorySlug) {
+    const params = {
+      lang,
+      catPrefix: getCategoryRoutePrefix(lang),
+      categorySlug: String(route.params.categorySlug),
+    }
+    if (route.params.subCategorySlug) {
+      params.subCategorySlug = String(route.params.subCategorySlug)
+    }
+    router.replace({
+      name: 'menu-category',
+      params,
+      query: cleanQuery,
+    })
+    return
+  }
+
   router.replace({
     name: 'menu-online',
     params: { lang },
@@ -10156,33 +10221,7 @@ function setTitleAndFavicon(brandOrName, legacyIconUrl) {
       ? brandOrName
       : resolveBrandAssets({ Name: brandOrName, URL: legacyIconUrl }, 'SA KITCHEN')
 
-  // SEO TITLE TAB (keeps full SEO Title instead of shortening to bare shop name)
-  const resolvedSeoTitle = assets.seoTitle || assets.name || 'SA KITCHEN'
   const resolvedShortName = assets.shortName || assets.name || 'SA KITCHEN'
-  document.title = resolvedSeoTitle
-
-  // SYNC META DESCRIPTION, ROBOTS, CANONICAL & JSON-LD FOR SPA NAVIGATION (e.g. returning from /blog)
-  const cleanCanonical = `${window.location.origin}${window.location.pathname}`
-  setMetaTagContent('meta[name="description"]', 'name', 'description', assets.seoDescription)
-  setMetaTagContent('meta[name="keywords"]', 'name', 'keywords', assets.seoKeywords)
-  setMetaTagContent('meta[name="robots"]', 'name', 'robots', 'index, follow')
-  setMetaTagContent('meta[property="og:type"]', 'property', 'og:type', 'restaurant')
-  setMetaTagContent('meta[property="og:url"]', 'property', 'og:url', cleanCanonical)
-  setMetaTagContent('meta[property="og:title"]', 'property', 'og:title', resolvedSeoTitle)
-  setMetaTagContent(
-    'meta[property="og:description"]',
-    'property',
-    'og:description',
-    assets.seoDescription,
-  )
-  const canonicalLink = document.querySelector('link[rel="canonical"]')
-  if (canonicalLink) {
-    canonicalLink.setAttribute('href', cleanCanonical)
-  }
-  const jsonLdScript = document.getElementById('sa-seo-jsonld')
-  if (jsonLdScript) {
-    jsonLdScript.textContent = JSON.stringify(buildSeoJsonLdGraph(assets, window.location.origin))
-  }
 
   // FAVICON TAB (prefers dedicated Favicon_URL, falls back to Logo URL)
   const verQuery = assets.updatedAt ? `?v=${encodeURIComponent(assets.updatedAt)}` : ''
@@ -11121,6 +11160,151 @@ function syncUrlToProduct(item, { replace = false } = {}) {
   })
 }
 
+const catalogCategories = computed(() =>
+  buildCatalogCategories(
+    rawMenu.value,
+    displayConfig.value,
+    String(locale.value || route.params.lang || 'vi').trim() || 'vi',
+  ),
+)
+
+function appendPreservedQuery(path) {
+  const orderId = String(route.query?.order || '').trim()
+  if (!orderId) return path
+  return `${path}?order=${encodeURIComponent(orderId)}`
+}
+
+function getProductHref(item) {
+  if (!item) return `/${String(locale.value || route.params.lang || 'vi').trim() || 'vi'}`
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  return appendPreservedQuery(buildProductPath(item, activeLang))
+}
+
+function getCategoryHref(parentLabel, subLabel = '') {
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  if (!parentLabel || parentLabel === allCategoryLabel.value || parentLabel === 'Tất cả') {
+    return appendPreservedQuery(`/${activeLang}`)
+  }
+  const path = buildCategoryPathByLabels(
+    rawMenu.value,
+    displayConfig.value,
+    activeLang,
+    parentLabel,
+    subLabel,
+  )
+  return appendPreservedQuery(path)
+}
+
+function syncUrlToCategory(parentLabel, subLabel = '', { replace = false } = {}) {
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  const navMethod = replace ? router.replace : router.push
+
+  if (!parentLabel || parentLabel === allCategoryLabel.value || parentLabel === 'Tất cả') {
+    if (
+      route.name === 'menu-online' &&
+      route.params.lang === activeLang &&
+      !route.params.productId &&
+      !route.params.productSlug
+    ) {
+      return
+    }
+    navMethod.call(router, {
+      name: 'menu-online',
+      params: { lang: activeLang },
+      query: route.query,
+    })
+    return
+  }
+
+  const tree = catalogCategories.value
+  const parentNode =
+    tree.find((c) => c.label === parentLabel) ||
+    tree.find((c) => c.viKey === parentLabel) ||
+    tree.find((c) => c.slug === toCatalogSlug(parentLabel))
+  if (!parentNode) return
+
+  const cleanSub = String(subLabel || '').trim()
+  const subNode = cleanSub
+    ? parentNode.subCategories.find((s) => s.label === cleanSub) ||
+      parentNode.subCategories.find((s) => s.viKey === cleanSub) ||
+      parentNode.subCategories.find((s) => s.slug === toCatalogSlug(cleanSub))
+    : null
+
+  const catPrefix = getCategoryRoutePrefix(activeLang)
+  const categorySlug = parentNode.slug
+  const subCategorySlug = subNode?.slug || ''
+
+  if (
+    route.name === 'menu-category' &&
+    route.params.lang === activeLang &&
+    route.params.catPrefix === catPrefix &&
+    String(route.params.categorySlug || '') === categorySlug &&
+    String(route.params.subCategorySlug || '') === subCategorySlug
+  ) {
+    return
+  }
+
+  const params = {
+    lang: activeLang,
+    catPrefix,
+    categorySlug,
+  }
+  if (subCategorySlug) {
+    params.subCategorySlug = subCategorySlug
+  }
+
+  navMethod.call(router, {
+    name: 'menu-category',
+    params,
+    query: route.query,
+  })
+}
+
+function syncCategoryFromRoute() {
+  if (route.name !== 'menu-category') return
+  if (!rawMenu.value.length) return
+
+  if (selectedItem.value) {
+    showDetail.value = false
+    showDetailSidebar.value = false
+    selectedItem.value = null
+    activeModalIndex.value = 0
+  }
+
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  const matched = findCatalogCategoryByUrlParams(
+    rawMenu.value,
+    displayConfig.value,
+    activeLang,
+    {
+      categorySlug: String(route.params.categorySlug || ''),
+      subCategorySlug: String(route.params.subCategorySlug || ''),
+    },
+  )
+
+  if (matched?.parent) {
+    currentCategory.value = matched.parent.label
+    currentSubCategory.value = matched.sub ? matched.sub.label : ''
+    if (collapsedCatParents.value[matched.parent.label]) {
+      collapsedCatParents.value = {
+        ...collapsedCatParents.value,
+        [matched.parent.label]: false,
+      }
+    }
+    resetVisibleMenu()
+
+    const expectedPrefix = getCategoryRoutePrefix(activeLang)
+    const expectedSubSlug = matched.sub?.slug || ''
+    if (
+      String(route.params.catPrefix || '') !== expectedPrefix ||
+      String(route.params.categorySlug || '') !== matched.parent.slug ||
+      String(route.params.subCategorySlug || '') !== expectedSubSlug
+    ) {
+      syncUrlToCategory(matched.parent.label, matched.sub?.label || '', { replace: true })
+    }
+  }
+}
+
 function clearProductFromUrl() {
   if (
     !route.params.productId &&
@@ -11128,6 +11312,14 @@ function clearProductFromUrl() {
     !route.params.parentCategory &&
     !route.params.subCategory
   ) {
+    return
+  }
+  if (
+    currentCategory.value &&
+    currentCategory.value !== allCategoryLabel.value &&
+    currentCategory.value !== 'Tất cả'
+  ) {
+    syncUrlToCategory(currentCategory.value, currentSubCategory.value, { replace: true })
     return
   }
   const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
@@ -11229,18 +11421,167 @@ function closeDetailSidebar() {
 }
 
 function selectCategoryFromDetail(parentCat, subCat = '') {
-  if (isMobile.value) {
-    closeDetailSidebar()
-  } else {
-    closeDetail()
-  }
+  showDetail.value = false
+  showDetailSidebar.value = false
+  selectedItem.value = null
+  activeModalIndex.value = 0
+
   if (parentCat) {
     currentCategory.value = parentCat
     currentSubCategory.value = subCat || ''
     resetVisibleMenu()
+    syncUrlToCategory(parentCat, subCat || '')
     nextTick(() => scrollToTop())
+  } else {
+    clearProductFromUrl()
   }
 }
+
+const activeCategoryMatch = computed(() => {
+  if (selectedItem.value) return null
+  if (
+    !currentCategory.value ||
+    currentCategory.value === allCategoryLabel.value ||
+    currentCategory.value === 'Tất cả'
+  ) {
+    return null
+  }
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  const tree = catalogCategories.value
+  const parent =
+    tree.find((c) => c.label === currentCategory.value) ||
+    tree.find((c) => c.viKey === currentCategory.value)
+  if (!parent) return null
+
+  const cleanSub = String(currentSubCategory.value || '').trim()
+  const sub = cleanSub
+    ? parent.subCategories.find((s) => s.label === cleanSub) ||
+      parent.subCategories.find((s) => s.viKey === cleanSub) ||
+      null
+    : null
+
+  return {
+    lang: activeLang,
+    parent,
+    sub,
+    items: sub ? sub.items : parent.items,
+    canonicalPath: buildCategoryPathByLabels(
+      rawMenu.value,
+      displayConfig.value,
+      activeLang,
+      parent.label,
+      sub?.label || '',
+    ),
+  }
+})
+
+const activeStorefrontSeo = computed(() => {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://sakitchen.shop'
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+
+  if (selectedItem.value) {
+    const rawMatched =
+      rawMenu.value.find((m) => m.Ma_hang === selectedItem.value.Ma_hang) || selectedItem.value
+    return buildProductSeoData(rawMatched, {
+      displayConfig: displayConfig.value,
+      brand: brandAssets.value,
+      lang: activeLang,
+      origin,
+    })
+  }
+
+  if (activeCategoryMatch.value) {
+    return buildCategorySeoData(activeCategoryMatch.value, {
+      rawItems: rawMenu.value,
+      displayConfig: displayConfig.value,
+      brand: brandAssets.value,
+      origin,
+    })
+  }
+
+  return buildStorefrontHomeSeo(brandAssets.value, activeLang, origin, {
+    rawItems: rawMenu.value,
+    displayConfig: displayConfig.value,
+    isRootPath: route.path === '/',
+  })
+})
+
+const activeSeoBox = computed(() => {
+  const seo = activeStorefrontSeo.value
+  return {
+    h1: seo?.h1 || brandAssets.value.seoH1 || '',
+    intro: seo?.intro || brandAssets.value.seoIntro || '',
+  }
+})
+
+function syncHreflangLinks(alternates = []) {
+  if (typeof document === 'undefined') return
+  const existing = document.querySelectorAll('link[rel="alternate"][hreflang]')
+  existing.forEach((el) => el.remove())
+  if (!Array.isArray(alternates) || !alternates.length) return
+  const canonicalLink = document.querySelector('link[rel="canonical"]')
+  const fragment = document.createDocumentFragment()
+  for (const alt of alternates) {
+    if (!alt?.hreflang || !alt?.href) continue
+    const link = document.createElement('link')
+    link.rel = 'alternate'
+    link.hreflang = alt.hreflang
+    link.href = alt.href
+    fragment.appendChild(link)
+  }
+  if (canonicalLink?.parentNode) {
+    canonicalLink.parentNode.insertBefore(fragment, canonicalLink.nextSibling)
+  } else {
+    document.head.appendChild(fragment)
+  }
+}
+
+function syncStorefrontSeo() {
+  if (typeof document === 'undefined') return
+  const seo = activeStorefrontSeo.value
+  if (!seo) return
+  const assets = brandAssets.value
+  const origin = window.location.origin
+  const verQuery = assets.updatedAt ? `?v=${encodeURIComponent(assets.updatedAt)}` : ''
+  const defaultShareImage = `${origin}/og-share.jpg${verQuery}`
+  const shareImg = seo.image || defaultShareImage
+
+  document.documentElement.lang = seo.lang || 'vi'
+  document.title = seo.title || assets.seoTitle || 'SA KITCHEN'
+
+  setMetaTagContent('meta[name="description"]', 'name', 'description', seo.description)
+  setMetaTagContent('meta[name="keywords"]', 'name', 'keywords', seo.keywords || assets.seoKeywords)
+  setMetaTagContent('meta[name="robots"]', 'name', 'robots', seo.robots || 'index, follow')
+  setMetaTagContent('meta[property="og:type"]', 'property', 'og:type', seo.ogType || 'restaurant')
+  setMetaTagContent('meta[property="og:locale"]', 'property', 'og:locale', seo.ogLocale || 'vi_VN')
+  setMetaTagContent('meta[property="og:url"]', 'property', 'og:url', seo.canonical)
+  setMetaTagContent('meta[property="og:title"]', 'property', 'og:title', seo.title)
+  setMetaTagContent('meta[property="og:description"]', 'property', 'og:description', seo.description)
+  setMetaTagContent('meta[property="og:image"]', 'property', 'og:image', shareImg)
+  setMetaTagContent('meta[name="twitter:title"]', 'name', 'twitter:title', seo.title)
+  setMetaTagContent('meta[name="twitter:description"]', 'name', 'twitter:description', seo.description)
+  setMetaTagContent('meta[name="twitter:image"]', 'name', 'twitter:image', shareImg)
+
+  const canonicalLink = document.querySelector('link[rel="canonical"]')
+  if (canonicalLink && seo.canonical) {
+    canonicalLink.setAttribute('href', seo.canonical)
+  }
+
+  syncHreflangLinks(seo.alternates || [])
+
+  const jsonLdScript = document.getElementById('sa-seo-jsonld')
+  if (jsonLdScript && seo.jsonLd) {
+    jsonLdScript.textContent = JSON.stringify(seo.jsonLd)
+  }
+}
+
+watch(
+  activeStorefrontSeo,
+  () => {
+    syncStorefrontSeo()
+  },
+  { immediate: true },
+)
 
 
 watch(
@@ -11760,6 +12101,7 @@ function applyData(data) {
   if (data.display_config) {
     displayConfigRows.value = data.display_config
   }
+  syncCategoryFromRoute()
   syncDetailFromRoute()
 }
 
@@ -12327,6 +12669,10 @@ function selectCategory(c, options = {}) {
     priceSort.value = 'all'
   }
 
+  if (!options.skipUrlSync) {
+    syncUrlToCategory(c, '')
+  }
+
   const nextSubCats = getSubCategoriesForParent(
     menu.value,
     c,
@@ -12367,6 +12713,7 @@ function selectSubCategory(sub) {
   currentSubCategory.value = sub || ''
   showAllCatsDrawer.value = false
   resetVisibleMenu()
+  syncUrlToCategory(currentCategory.value, currentSubCategory.value)
 
   if (isMobile.value) {
     showCategoryModal.value = false
@@ -12393,6 +12740,7 @@ function selectParentAndSub(parentCat, sub = '') {
   }
   showAllCatsDrawer.value = false
   resetVisibleMenu()
+  syncUrlToCategory(cleanParent, currentSubCategory.value)
 
   if (isMobile.value) {
     showCategoryModal.value = false
@@ -12416,6 +12764,7 @@ function onAllFilter() {
   priceSort.value = 'all'
   resetToAllCategory()
   resetVisibleMenu()
+  syncUrlToCategory(allCategoryLabel.value, '')
   scrollToTop()
 }
 const bumpCart = ref(false)
@@ -12460,6 +12809,8 @@ function startStorefrontLiveListeners() {
         if (updated) selectedItem.value = updated
       } else if (route.params.productId || route.params.productSlug) {
         syncDetailFromRoute()
+      } else if (route.name === 'menu-category') {
+        syncCategoryFromRoute()
       }
     }
   })
@@ -12470,6 +12821,9 @@ function startStorefrontLiveListeners() {
 
   unsubDisplayConfigLive = subscribeSheet('display_config', (rows) => {
     displayConfigRows.value = rows || []
+    if (route.name === 'menu-category' && !selectedItem.value) {
+      syncCategoryFromRoute()
+    }
   })
 
   unsubPartnersLive = subscribeSheet('partners', (rows) => {
@@ -12548,7 +12902,9 @@ watch(
     resetVisibleMenu()
     keyword.value = ''
     searchInput.value = ''
-    resetToAllCategory()
+    if (route.name !== 'menu-category') {
+      resetToAllCategory()
+    }
 
     if (selectedItem.value?.Ma_hang) {
       const updated = menu.value.find((m) => m.Ma_hang === selectedItem.value.Ma_hang)
@@ -12558,6 +12914,8 @@ watch(
       }
     } else if (route.params.productId || route.params.productSlug) {
       syncDetailFromRoute()
+    } else if (route.name === 'menu-category') {
+      syncCategoryFromRoute()
     }
 
     if (!rawMenu.value.length) {
@@ -12569,12 +12927,30 @@ watch(
 
 watch(
   () => [
+    route.name,
+    route.params.categorySlug,
+    route.params.subCategorySlug,
     route.params.productSlug,
     route.params.productId,
     route.params.parentCategory,
     route.params.subCategory,
   ],
-  () => {
+  (newVals, oldVals) => {
+    const newName = newVals[0]
+    const oldName = oldVals?.[0]
+    if (newName === 'menu-category') {
+      syncCategoryFromRoute()
+      return
+    }
+    if (
+      oldName === 'menu-category' &&
+      newName === 'menu-online' &&
+      !route.params.productId &&
+      !route.params.productSlug
+    ) {
+      resetToAllCategory()
+      resetVisibleMenu()
+    }
     syncDetailFromRoute()
   },
 )
@@ -25608,6 +25984,27 @@ const hasSale = computed(() =>
 }
 
 /* ===== STOREFRONT BOTTOM SEO H1 & INTRO BOX ===== */
+.sa-plain-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.sct-cat-pill,
+a.sub-cat-tree-item,
+a.dp-related-card,
+a.pwf-nav-link {
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+a.sub-cat-tree-item {
+  display: block;
+}
+
+a.dp-related-card {
+  color: inherit;
+}
+
 .storefront-seo-box {
   margin: 22px 0 12px;
   padding: 14px 18px;

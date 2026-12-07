@@ -164,10 +164,41 @@ export function normalizeSheet(raw) {
   return rawToEntries(raw).map((e) => e.row)
 }
 
+const HANG_HOA_CACHE_TTL_MS = 60 * 1000
+let _hangHoaEntriesCache = null
+let _hangHoaEntriesCachedAt = 0
+let _hangHoaLiveSubscriberCount = 0
+
+function setHangHoaEntriesCache(entries) {
+  if (Array.isArray(entries) && entries.length > 0) {
+    _hangHoaEntriesCache = entries
+    _hangHoaEntriesCachedAt = Date.now()
+  }
+}
+
+function invalidateHangHoaCache() {
+  _hangHoaEntriesCache = null
+  _hangHoaEntriesCachedAt = 0
+}
+
 async function readSheetEntries(sheetName) {
   const snap = await get(dbRef(db, sheetName))
   if (!snap.exists()) return []
-  return rawToEntries(snap.val())
+  const entries = rawToEntries(snap.val())
+  if (sheetName === 'hang_hoa') {
+    setHangHoaEntriesCache(entries)
+  }
+  return entries
+}
+
+async function readHangHoaEntriesCached(maxAgeMs = HANG_HOA_CACHE_TTL_MS) {
+  if (
+    _hangHoaEntriesCache &&
+    (_hangHoaLiveSubscriberCount > 0 || Date.now() - _hangHoaEntriesCachedAt < maxAgeMs)
+  ) {
+    return _hangHoaEntriesCache
+  }
+  return readSheetEntries('hang_hoa')
 }
 
 /* =========================================================
@@ -187,7 +218,13 @@ export async function getSheets(sheetNames = DATA_SHEETS) {
     allowed.map(async (name) => {
       try {
         const snap = await get(dbRef(db, name))
-        return [name, snap.exists() ? normalizeSheet(snap.val()) : []]
+        if (!snap.exists()) return [name, []]
+        if (name === 'hang_hoa') {
+          const entries = rawToEntries(snap.val())
+          setHangHoaEntriesCache(entries)
+          return [name, entries.map((e) => e.row)]
+        }
+        return [name, normalizeSheet(snap.val())]
       } catch (err) {
         console.warn(`[Firebase] getSheets(${name}) error:`, err)
         return [name, []]
@@ -225,17 +262,38 @@ export async function findByKey(sheetName, key, value) {
  */
 export function subscribeSheet(sheetName, callback, onError) {
   const targetRef = dbRef(db, sheetName)
-  return onValue(
+  if (sheetName === 'hang_hoa') {
+    _hangHoaLiveSubscriberCount += 1
+  }
+  const unsub = onValue(
     targetRef,
     (snapshot) => {
-      const rows = snapshot.exists() ? normalizeSheet(snapshot.val()) : []
-      callback(rows)
+      if (!snapshot.exists()) {
+        callback([])
+        return
+      }
+      if (sheetName === 'hang_hoa') {
+        const entries = rawToEntries(snapshot.val())
+        setHangHoaEntriesCache(entries)
+        callback(entries.map((e) => e.row))
+        return
+      }
+      callback(normalizeSheet(snapshot.val()))
     },
     (err) => {
       if (onError) onError(err)
       else console.warn(`[Firebase] subscribeSheet(${sheetName}) error:`, err)
     },
   )
+  if (sheetName !== 'hang_hoa') return unsub
+  let cleaned = false
+  return () => {
+    if (!cleaned) {
+      cleaned = true
+      _hangHoaLiveSubscriberCount = Math.max(0, _hangHoaLiveSubscriberCount - 1)
+    }
+    unsub()
+  }
 }
 
 /* =========================================================
@@ -1140,7 +1198,7 @@ export async function ensureLiveOrderSession({
     return { success: true, orderId: cleanOrderId, data: parsed, created: false }
   }
 
-  const hhEntries = initialItems.length ? await readSheetEntries('hang_hoa') : []
+  const hhEntries = initialItems.length ? await readHangHoaEntriesCached() : []
   const hhMap = new Map(hhEntries.map((e) => [s(e.row.Ma_hang).trim(), e.row]))
 
   const itemsObj = {}
@@ -1438,7 +1496,7 @@ export async function rejoinLiveOrderMember({
   }
 
   if (itemsToRestore.length > 0) {
-    const hhEntries = await readSheetEntries('hang_hoa')
+    const hhEntries = await readHangHoaEntriesCached()
     const hhMap = new Map(hhEntries.map((e) => [s(e.row.Ma_hang).trim(), e.row]))
 
     for (const rawIt of itemsToRestore) {
@@ -1485,7 +1543,7 @@ export async function upsertLiveOrderItem({
 
   const [orderSnap, hhEntries] = await Promise.all([
     get(dbRef(db, `live_orders/${orderKey}`)),
-    readSheetEntries('hang_hoa'),
+    readHangHoaEntriesCached(),
   ])
 
   if (!orderSnap.exists()) {
@@ -1735,7 +1793,7 @@ export async function submitCustomerOrder(body = {}) {
 
   const [existingSnap, hhEntries, dhEntries, kmEntries] = await Promise.all([
     get(dbRef(db, `live_orders/${orderKey}`)),
-    readSheetEntries('hang_hoa'),
+    readHangHoaEntriesCached(),
     readSheetEntries('don_hang'),
     readSheetEntries('khuyenmai_info'),
   ])
@@ -3264,6 +3322,7 @@ async function nhapHangHoa(body) {
       }
     }
     await update(dbRef(db, 'hang_hoa'), updates)
+    invalidateHangHoaCache()
   }
 
   return {
@@ -3372,6 +3431,7 @@ async function updateHangHoa(item) {
   target.row.Trang_thai = s(target.row.Trang_thai) === 'Hết hàng' ? 'Hết hàng' : 'Còn hàng'
 
   await set(dbRef(db, `hang_hoa/${target.key}`), sanitizeRow(target.row))
+  invalidateHangHoaCache()
   return { success: true }
 }
 
@@ -3388,6 +3448,7 @@ async function deleteHangHoa(body) {
   }
 
   await remove(dbRef(db, `hang_hoa/${target.key}`))
+  invalidateHangHoaCache()
   return { success: true }
 }
 
@@ -3522,6 +3583,7 @@ async function bulkUpdateHangHoa(body = {}) {
 
   if (updated > 0) {
     await update(dbRef(db), updates)
+    invalidateHangHoaCache()
   }
   return { success: true, updated }
 }
@@ -3548,6 +3610,7 @@ async function bulkDeleteHangHoa(body = {}) {
 
   if (deleted > 0) {
     await update(dbRef(db), updates)
+    invalidateHangHoaCache()
   }
   return { success: true, deleted }
 }
@@ -3628,6 +3691,7 @@ async function reorderHangHoa(body = {}) {
 
   if (updated > 0) {
     await update(dbRef(db), updates)
+    invalidateHangHoaCache()
   }
   return { success: true, updated }
 }
@@ -3858,6 +3922,7 @@ async function saveDisplayConfig(body = {}) {
   }
 
   await update(dbRef(db), updates)
+  invalidateHangHoaCache()
 
   return { success: true, data: payload }
 }

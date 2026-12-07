@@ -721,7 +721,7 @@ export function buildStorefrontHomeSeo(
   brand = {},
   lang = 'vi',
   origin = 'https://sakitchen.shop',
-  { rawItems = [], displayConfig = null } = {},
+  { rawItems = [], displayConfig = null, categories: prebuiltCategories = null } = {},
 ) {
   const activeLang = normalizeCatalogLang(lang)
   const cleanOrigin = str(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
@@ -729,9 +729,11 @@ export function buildStorefrontHomeSeo(
   // Always canonicalize root / to /vi so / and /vi never compete as duplicate content
   const canonical = `${cleanOrigin}/${activeLang}`
   const alternates = buildHomeAlternates(cleanOrigin)
-  const categories = rawItems.length
-    ? buildCatalogCategories(rawItems, displayConfig, activeLang)
-    : []
+  const categories = Array.isArray(prebuiltCategories)
+    ? prebuiltCategories
+    : rawItems.length
+      ? buildCatalogCategories(rawItems, displayConfig, activeLang)
+      : []
 
   const copyByLang = {
     vi: {
@@ -841,7 +843,13 @@ export function buildStorefrontHomeSeo(
 
 export function buildCategorySeoData(
   categoryMatch,
-  { rawItems = [], displayConfig = null, brand = {}, origin = 'https://sakitchen.shop' } = {},
+  {
+    rawItems = [],
+    displayConfig = null,
+    brand = {},
+    origin = 'https://sakitchen.shop',
+    treesByLang = null,
+  } = {},
 ) {
   if (!categoryMatch?.parent) return null
   const activeLang = normalizeCatalogLang(categoryMatch.lang)
@@ -1071,13 +1079,20 @@ export function buildCategorySeoData(
     ],
   }
 
-  const alternates = buildCategoryAlternates(
-    rawItems,
-    displayConfig,
-    parent.viKey,
-    sub?.viKey || '',
-    cleanOrigin,
-  )
+  const alternates = treesByLang
+    ? buildCategoryAlternatesFromTrees(
+        treesByLang,
+        parent.viKey,
+        sub?.viKey || '',
+        cleanOrigin,
+      )
+    : buildCategoryAlternates(
+        rawItems,
+        displayConfig,
+        parent.viKey,
+        sub?.viKey || '',
+        cleanOrigin,
+      )
 
   return {
     lang: activeLang,

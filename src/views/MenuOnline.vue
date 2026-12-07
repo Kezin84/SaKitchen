@@ -6418,10 +6418,8 @@ import {
 import {
   normalizeDisplayConfig,
   sortProductsFlat,
-  sortLocalizedCategories,
   buildCategoryHierarchy,
   getEffectiveParentCategory,
-  getSubCategoriesForParent,
   getLinkedProductVariants,
   getLinkedProductToppings,
   sortProductsByCategoryOrder,
@@ -6451,7 +6449,8 @@ import {
   resolveIsoCurrency,
   buildProductPath,
   buildCatalogCategories,
-  buildCategoryPathByLabels,
+  buildCatalogCategoryTreesByLang,
+  buildCategoryPathBySlugs,
   findCatalogCategoryByUrlParams,
   buildStorefrontHomeSeo,
   buildCategorySeoData,
@@ -7397,11 +7396,76 @@ function setOrderQueryParam(orderId) {
     .catch(() => {})
 }
 
+let liveOrderWriteChain = Promise.resolve()
+let pendingLiveItemWrites = 0
+let deferredLiveSnap = null
+
+function enqueueLiveOrderWrite(orderId, taskFn) {
+  const capturedOrderId = String(orderId || '').trim()
+  pendingLiveItemWrites += 1
+  const run = async () => {
+    try {
+      return await taskFn()
+    } finally {
+      pendingLiveItemWrites = Math.max(0, pendingLiveItemWrites - 1)
+      if (
+        pendingLiveItemWrites === 0 &&
+        deferredLiveSnap &&
+        capturedOrderId &&
+        activeOrderId.value === capturedOrderId
+      ) {
+        liveOrderData.value = deferredLiveSnap
+        deferredLiveSnap = null
+      }
+    }
+  }
+  const next = liveOrderWriteChain.then(run, run)
+  liveOrderWriteChain = next.catch(() => {})
+  return next
+}
+
+function applyOptimisticLiveItem(lineKey, patchItem, { deltaQty = null, remove = false } = {}) {
+  const prev = liveOrderData.value
+  if (!prev || !lineKey) return null
+  const nextItemsMap = { ...(prev.itemsMap || {}) }
+  if (remove) {
+    delete nextItemsMap[lineKey]
+  } else {
+    const existing = nextItemsMap[lineKey] || null
+    const nextQty =
+      deltaQty !== null && deltaQty !== undefined
+        ? Number(existing?.So_luong || 0) + Number(deltaQty || 0)
+        : Number(patchItem?.So_luong ?? existing?.So_luong ?? 1)
+    if (nextQty <= 0) {
+      delete nextItemsMap[lineKey]
+    } else {
+      nextItemsMap[lineKey] = {
+        ...(existing || {}),
+        ...patchItem,
+        lineId: lineKey,
+        So_luong: nextQty,
+        Added_at: Number(existing?.Added_at || patchItem?.Added_at || Date.now()),
+      }
+    }
+  }
+  const nextItemsList = Object.values(nextItemsMap).sort(
+    (a, b) => Number(a?.Added_at || 0) - Number(b?.Added_at || 0),
+  )
+  liveOrderData.value = {
+    ...prev,
+    itemsMap: nextItemsMap,
+    itemsList: nextItemsList,
+  }
+  return prev
+}
+
 function resetClosedOrStaleOrder(showNotice = false, { autoCreateNew = true } = {}) {
   if (unsubLiveOrder) {
     unsubLiveOrder()
     unsubLiveOrder = null
   }
+  pendingLiveItemWrites = 0
+  deferredLiveSnap = null
   activeOrderId.value = ''
   liveOrderData.value = null
   lastSubmittedSig.value = ''
@@ -7529,6 +7593,8 @@ function connectLiveOrder(orderId, { fromUrl = false, syncUrl = false } = {}) {
   if (activeOrderId.value !== cleanId) {
     lastSubmittedSig.value = ''
   }
+  pendingLiveItemWrites = 0
+  deferredLiveSnap = null
   activeOrderId.value = cleanId
   memberExpandedMap.value = {}
   modalMemberExpandedMap.value = {}
@@ -7702,12 +7768,22 @@ function connectLiveOrder(orderId, { fromUrl = false, syncUrl = false } = {}) {
     seenActiveLiveSnapshot = true
     lastSeenStatus = st
 
-    liveOrderData.value = snap
+    const isSnapLocked = ['Đang xử lý', 'Đang ship', 'Hoàn thành', 'Đã hủy'].includes(st)
+    if (pendingLiveItemWrites > 0 && !isSnapLocked && liveOrderData.value) {
+      deferredLiveSnap = snap
+      liveOrderData.value = {
+        ...snap,
+        itemsMap: liveOrderData.value.itemsMap || snap.itemsMap,
+        itemsList: liveOrderData.value.itemsList || snap.itemsList,
+      }
+    } else {
+      deferredLiveSnap = null
+      liveOrderData.value = snap
+    }
     if (!route.query?.order) {
       setOrderQueryParam(cleanId)
     }
 
-    const isSnapLocked = ['Đang xử lý', 'Đang ship', 'Hoàn thành', 'Đã hủy'].includes(st)
     if (isSnapLocked) {
       isEditingMeta.value = false
     }
@@ -8037,6 +8113,9 @@ async function ensureGroupSessionActive() {
       }
 
       if (res?.orderId) {
+        if (res.data && (!liveOrderData.value || liveOrderData.value.orderId !== res.orderId)) {
+          liveOrderData.value = res.data
+        }
         localCartLines.value = {}
         try {
           localStorage.removeItem(SA_LOCAL_CART_KEY)
@@ -8811,7 +8890,8 @@ function redirectToLang(lang) {
 
   // Preserve active category across all 5 languages using canonical viKey mapping
   if (activeCategoryMatch.value?.parent) {
-    const targetTree = buildCatalogCategories(rawMenu.value, displayConfig.value, lang)
+    const targetTree =
+      catalogTreesByLang.value[lang] || buildCatalogCategories(rawMenu.value, displayConfig.value, lang)
     const targetParent = targetTree.find((c) => c.viKey === activeCategoryMatch.value.parent.viKey)
     if (targetParent) {
       const targetSub = activeCategoryMatch.value.sub
@@ -8892,14 +8972,23 @@ async function removeItem(i) {
     return
   }
   if (activeOrderId.value) {
-    const res = await removeLiveOrderItem({
-      orderId: activeOrderId.value,
-      lineId: i.lineId,
-      role: 'guest',
-    })
+    const oid = activeOrderId.value
+    const prevSnap = applyOptimisticLiveItem(i.lineId, null, { remove: true })
+    const res = await enqueueLiveOrderWrite(oid, () =>
+      removeLiveOrderItem({
+        orderId: oid,
+        lineId: i.lineId,
+        role: 'guest',
+      }),
+    )
     if (res?.kicked) handleKickedFromOrder()
     else if (res?.closed) resetClosedOrStaleOrder(true)
-    else if (res?.locked) triggerToast(t('group.lockedHint'), 'warn')
+    else if (res?.locked) {
+      if (prevSnap && pendingLiveItemWrites === 0) liveOrderData.value = prevSnap
+      triggerToast(t('group.lockedHint'), 'warn')
+    } else if (res?.success === false && prevSnap && pendingLiveItemWrites === 0) {
+      liveOrderData.value = prevSnap
+    }
     return
   }
 
@@ -9035,16 +9124,7 @@ const categoryHierarchy = computed(() => {
   return buildCategoryHierarchy(menu.value, activeLocale, displayConfig.value, hasSale)
 })
 
-const categories = computed(() => {
-  const activeLocale = String(locale.value || 'vi').trim() || 'vi'
-  const hasSale = menu.value.some((m) => isDiscount(m))
-  return sortLocalizedCategories(
-    menu.value,
-    activeLocale,
-    displayConfig.value,
-    hasSale,
-  )
-})
+const categories = computed(() => ['Tất cả', ...categoryHierarchy.value.map((e) => e.label)])
 
 const footerQuickCategories = computed(() =>
   categories.value.filter((c) => c && c !== 'Tất cả' && c !== 'Sale').slice(0, 4),
@@ -9098,13 +9178,10 @@ function isParentCategoryEntry(categoryLabel) {
 
 const allCategoryLabel = computed(() => categories.value[0] || '')
 const subCategories = computed(() => {
-  const activeLocale = String(locale.value || 'vi').trim() || 'vi'
-  return getSubCategoriesForParent(
-    menu.value,
-    currentCategory.value,
-    activeLocale,
-    displayConfig.value,
-  )
+  if (!currentCategory.value || currentCategory.value === 'Tất cả' || currentCategory.value === 'Sale') {
+    return []
+  }
+  return getHierarchySubCategories(currentCategory.value).map((s) => s.label)
 })
 function resetToAllCategory() {
   currentCategory.value = allCategoryLabel.value || 'Tất cả'
@@ -10434,18 +10511,18 @@ const showCartPriceRangeNote = computed(() => {
 const cartPriceRangeNote = computed(() => {
   const lang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
   if (lang === 'en') {
-    return 'Includes market-priced items — estimated at upper bound, final total confirmed after weighing'
+    return 'Market prices fluctuate daily — we will weigh your actual order and confirm the final price later.'
   }
   if (lang === 'zh-CN') {
-    return '含时价鲜货 — 暂按高价预估，实际称重后确认最终金额'
+    return '代购鲜货价格随每日市场浮动，我们将按实际称重后再为您确认最终金额哦。'
   }
   if (lang === 'fil') {
-    return 'May item na nagbabago ang presyo — tinatantya sa mas mataas, kukumpirmahin matapos timbangin'
+    return 'Nagbabago ang presyo sa palengke araw-araw, titimbangin muna namin nang aktwal at ibabalita sa inyo ang pinal na presyo.'
   }
   if (lang === 'ko') {
-    return '시세 품목 포함 — 상한가 임시 계산, 실측 후 최종 금액 안내'
+    return '장보기 품목은 매일 시세에 따라 변동되며, 실제 계량 후 최종 금액을 다시 안내해 드릴게요.'
   }
-  return 'Đơn có món thời giá — tạm tính mức cao, quán cân thực tế báo lại sau'
+  return 'Đơn chợ có giá lên xuống theo ngày, quán cân thực tế và báo lại sau nhé.'
 })
 
 function startBannerAuto() {
@@ -10454,6 +10531,10 @@ function startBannerAuto() {
   if (bannerList.value.length <= 1 || bannerHoverPaused.value) return
 
   bannerTimer = setTimeout(() => {
+    if (typeof document !== 'undefined' && document.hidden) {
+      startBannerAuto()
+      return
+    }
     advanceBanner(1)
   }, BANNER_INTERVAL)
 }
@@ -10790,10 +10871,14 @@ async function addToCart(m, evt = null, opts = null) {
   // Reset and re-trigger added spring state cleanly on rapid clicks
   const prevTimer = addedTimersByCode.get(m.Ma_hang)
   if (prevTimer) clearTimeout(prevTimer)
-  addedMap.value[m.Ma_hang] = false
-  nextTick(() => {
+  if (addedMap.value[m.Ma_hang]) {
+    addedMap.value[m.Ma_hang] = false
+    nextTick(() => {
+      addedMap.value[m.Ma_hang] = true
+    })
+  } else {
     addedMap.value[m.Ma_hang] = true
-  })
+  }
   addedTimersByCode.set(
     m.Ma_hang,
     setTimeout(() => {
@@ -10834,9 +10919,12 @@ async function addToCart(m, evt = null, opts = null) {
   }
 
   if (activeOrderId.value) {
-    memberExpandedMap.value = {
-      ...memberExpandedMap.value,
-      [`m:${memberId}`]: true,
+    const oid = activeOrderId.value
+    if (!memberExpandedMap.value[`m:${memberId}`]) {
+      memberExpandedMap.value = {
+        ...memberExpandedMap.value,
+        [`m:${memberId}`]: true,
+      }
     }
     const existingLine = liveOrderData.value?.itemsMap?.[lineKey]
     const prevNote = String(existingLine?.Ghi_chu || '').trim()
@@ -10845,24 +10933,42 @@ async function addToCart(m, evt = null, opts = null) {
         ? `${prevNote}; ${typedNote}`
         : typedNote || prevNote
 
-    const res = await upsertLiveOrderItem({
-      orderId: activeOrderId.value,
-      lineId: lineKey,
-      item: {
-        Ma_hang: m.Ma_hang,
-        Ten_hang: m.Ten_hang,
-        Gia_ban: finalPrice(m),
-        Don_vi_tien_te: m.Don_vi_tien_te,
-        Main_img: m.Main_img,
-        Ghi_chu: mergedNote,
-        Nguoi_dat: authorName,
-        Nguoi_dat_id: memberId,
-      },
-      memberId,
-      memberName: authorName,
-      role: 'guest',
-      deltaQty: qty,
-    })
+    const itemPayload = {
+      Ma_hang: m.Ma_hang,
+      Ten_hang: m.Ten_hang,
+      Gia_ban: existingLine?.Gia_ban !== undefined ? Number(existingLine.Gia_ban) : finalPrice(m),
+      Don_vi_tien_te: m.Don_vi_tien_te,
+      Main_img: m.Main_img,
+      Ghi_chu: mergedNote,
+      Nguoi_dat: authorName,
+      Nguoi_dat_id: memberId,
+      Added_by_role:
+        liveOrderData.value?.meta?.Host_id && String(memberId) === String(liveOrderData.value.meta.Host_id)
+          ? 'host'
+          : existingLine?.Added_by_role || 'guest',
+    }
+    const prevSnap = applyOptimisticLiveItem(lineKey, itemPayload, { deltaQty: qty })
+
+    const res = await enqueueLiveOrderWrite(oid, () =>
+      upsertLiveOrderItem({
+        orderId: oid,
+        lineId: lineKey,
+        item: {
+          Ma_hang: m.Ma_hang,
+          Ten_hang: m.Ten_hang,
+          Gia_ban: finalPrice(m),
+          Don_vi_tien_te: m.Don_vi_tien_te,
+          Main_img: m.Main_img,
+          Ghi_chu: mergedNote,
+          Nguoi_dat: authorName,
+          Nguoi_dat_id: memberId,
+        },
+        memberId,
+        memberName: authorName,
+        role: 'guest',
+        deltaQty: qty,
+      }),
+    )
 
     if (res?.kicked) {
       handleKickedFromOrder()
@@ -10873,8 +10979,12 @@ async function addToCart(m, evt = null, opts = null) {
       return
     }
     if (res?.locked) {
+      if (prevSnap && pendingLiveItemWrites === 0) liveOrderData.value = prevSnap
       triggerToast(t('group.lockedHint'), 'warn')
       return
+    }
+    if (res?.success === false && prevSnap && pendingLiveItemWrites === 0) {
+      liveOrderData.value = prevSnap
     }
   } else {
     const existing = localCartLines.value[lineKey]
@@ -11148,10 +11258,14 @@ function resetCardImageIndex(item) {
 }
 
 function advanceCardImages() {
+  if (typeof document !== 'undefined' && document.hidden) return
   pagedMenu.value.forEach((item) => {
     const images = getItemImages(item)
     if (images.length <= 1) {
-      resetCardImageIndex(item)
+      const id = item?.Ma_hang
+      if (id && cardImageIndex.value[id]) {
+        cardImageIndex.value[id] = 0
+      }
       return
     }
     const id = item.Ma_hang
@@ -11244,13 +11358,49 @@ function syncUrlToProduct(item, { replace = false } = {}) {
   })
 }
 
-const catalogCategories = computed(() =>
-  buildCatalogCategories(
-    rawMenu.value,
-    displayConfig.value,
-    String(locale.value || route.params.lang || 'vi').trim() || 'vi',
-  ),
+const catalogTreesByLang = computed(() =>
+  buildCatalogCategoryTreesByLang(rawMenu.value, displayConfig.value),
 )
+
+const catalogCategories = computed(() => {
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  return (
+    catalogTreesByLang.value[activeLang] ||
+    buildCatalogCategories(rawMenu.value, displayConfig.value, activeLang)
+  )
+})
+
+const categoryHrefLookup = computed(() => {
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  const tree = catalogCategories.value || []
+  const parentMap = new Map()
+  const subMap = new Map()
+  for (const parent of tree) {
+    const pPath = buildCategoryPathBySlugs(activeLang, parent.slug, '')
+    if (parent.label) parentMap.set(parent.label, pPath)
+    if (parent.viKey) parentMap.set(parent.viKey, pPath)
+    if (parent.slug) parentMap.set(`slug:${parent.slug}`, pPath)
+    for (const sub of parent.subCategories || []) {
+      const sPath = buildCategoryPathBySlugs(activeLang, parent.slug, sub.slug)
+      if (parent.label && sub.label) subMap.set(`${parent.label}\0${sub.label}`, sPath)
+      if (parent.viKey && sub.viKey) subMap.set(`${parent.viKey}\0${sub.viKey}`, sPath)
+      if (parent.label && sub.viKey) subMap.set(`${parent.label}\0${sub.viKey}`, sPath)
+      if (parent.slug && sub.slug) subMap.set(`slug:${parent.slug}\0${sub.slug}`, sPath)
+    }
+  }
+  return { activeLang, parentMap, subMap }
+})
+
+const productHrefLookup = computed(() => {
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  const map = new Map()
+  for (const item of menu.value || []) {
+    const code = String(item?.Ma_hang || '').trim()
+    if (!code) continue
+    map.set(code, buildProductPath(item, activeLang))
+  }
+  return { activeLang, map }
+})
 
 function appendPreservedQuery(path) {
   const orderId = String(route.query?.order || '').trim()
@@ -11259,23 +11409,35 @@ function appendPreservedQuery(path) {
 }
 
 function getProductHref(item) {
-  if (!item) return `/${String(locale.value || route.params.lang || 'vi').trim() || 'vi'}`
-  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
-  return appendPreservedQuery(buildProductPath(item, activeLang))
+  const { activeLang, map } = productHrefLookup.value
+  if (!item) return `/${activeLang}`
+  const code = String(item?.Ma_hang || '').trim()
+  const basePath = (code && map.get(code)) || buildProductPath(item, activeLang)
+  return appendPreservedQuery(basePath)
 }
 
 function getCategoryHref(parentLabel, subLabel = '') {
-  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  const { activeLang, parentMap, subMap } = categoryHrefLookup.value
   if (!parentLabel || parentLabel === allCategoryLabel.value || parentLabel === 'Tất cả') {
     return appendPreservedQuery(`/${activeLang}`)
   }
-  const path = buildCategoryPathByLabels(
-    rawMenu.value,
-    displayConfig.value,
-    activeLang,
-    parentLabel,
-    subLabel,
-  )
+  const cleanSub = String(subLabel || '').trim()
+  let path = ''
+  if (cleanSub) {
+    path = subMap.get(`${parentLabel}\0${cleanSub}`) || ''
+  }
+  if (!path) {
+    path = parentMap.get(parentLabel) || ''
+  }
+  if (!path) {
+    const pSlug = toCatalogSlug(parentLabel)
+    if (cleanSub) {
+      path = subMap.get(`slug:${pSlug}\0${toCatalogSlug(cleanSub)}`) || ''
+    }
+    if (!path) {
+      path = parentMap.get(`slug:${pSlug}`) || `/${activeLang}`
+    }
+  }
   return appendPreservedQuery(path)
 }
 
@@ -11348,6 +11510,33 @@ function syncCategoryFromRoute() {
   if (route.name !== 'menu-category') return
   if (!rawMenu.value.length) return
 
+  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
+  const expectedPrefix = getCategoryRoutePrefix(activeLang)
+  const rawCatSlug = String(route.params.categorySlug || '')
+  const rawSubSlug = String(route.params.subCategorySlug || '')
+  let decodedCatSlug = rawCatSlug
+  let decodedSubSlug = rawSubSlug
+  try {
+    decodedCatSlug = decodeURIComponent(rawCatSlug)
+  } catch {}
+  try {
+    decodedSubSlug = decodeURIComponent(rawSubSlug)
+  } catch {}
+  const targetParentSlug = toCatalogSlug(decodedCatSlug, '')
+  const targetSubSlug = toCatalogSlug(decodedSubSlug, '')
+
+  // Fast path: already on the exact category/subcategory (e.g. triggered right after selectCategory)
+  const currentMatch = activeCategoryMatch.value
+  if (
+    !selectedItem.value &&
+    currentMatch?.parent &&
+    currentMatch.parent.slug === targetParentSlug &&
+    (currentMatch.sub?.slug || '') === targetSubSlug &&
+    String(route.params.catPrefix || '') === expectedPrefix
+  ) {
+    return
+  }
+
   if (selectedItem.value) {
     showDetail.value = false
     showDetailSidebar.value = false
@@ -11355,36 +11544,68 @@ function syncCategoryFromRoute() {
     activeModalIndex.value = 0
   }
 
-  const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
-  const matched = findCatalogCategoryByUrlParams(
-    rawMenu.value,
-    displayConfig.value,
-    activeLang,
-    {
-      categorySlug: String(route.params.categorySlug || ''),
-      subCategorySlug: String(route.params.subCategorySlug || ''),
-    },
-  )
-
-  if (matched?.parent) {
-    currentCategory.value = matched.parent.label
-    currentSubCategory.value = matched.sub ? matched.sub.label : ''
-    if (collapsedCatParents.value[matched.parent.label]) {
-      collapsedCatParents.value = {
-        ...collapsedCatParents.value,
-        [matched.parent.label]: false,
+  // O(k) lookup in active language tree first before scanning all 5 languages
+  const activeTree = catalogCategories.value || []
+  let matched = null
+  const directParent = activeTree.find((c) => c.slug === targetParentSlug)
+  if (directParent) {
+    if (!targetSubSlug) {
+      matched = {
+        lang: activeLang,
+        parent: directParent,
+        sub: null,
+        items: directParent.items,
+        canonicalPath: buildCategoryPathBySlugs(activeLang, directParent.slug, ''),
+      }
+    } else {
+      const directSub = directParent.subCategories.find((s) => s.slug === targetSubSlug)
+      if (directSub) {
+        matched = {
+          lang: activeLang,
+          parent: directParent,
+          sub: directSub,
+          items: directSub.items,
+          canonicalPath: buildCategoryPathBySlugs(activeLang, directParent.slug, directSub.slug),
+        }
       }
     }
-    resetVisibleMenu()
+  }
 
-    const expectedPrefix = getCategoryRoutePrefix(activeLang)
+  if (!matched) {
+    matched = findCatalogCategoryByUrlParams(
+      rawMenu.value,
+      displayConfig.value,
+      activeLang,
+      {
+        categorySlug: rawCatSlug,
+        subCategorySlug: rawSubSlug,
+      },
+    )
+  }
+
+  if (matched?.parent) {
+    const nextParent = matched.parent.label
+    const nextSub = matched.sub ? matched.sub.label : ''
+    const changed = currentCategory.value !== nextParent || currentSubCategory.value !== nextSub
+    currentCategory.value = nextParent
+    currentSubCategory.value = nextSub
+    if (collapsedCatParents.value[nextParent]) {
+      collapsedCatParents.value = {
+        ...collapsedCatParents.value,
+        [nextParent]: false,
+      }
+    }
+    if (changed) {
+      resetVisibleMenu()
+    }
+
     const expectedSubSlug = matched.sub?.slug || ''
     if (
       String(route.params.catPrefix || '') !== expectedPrefix ||
-      String(route.params.categorySlug || '') !== matched.parent.slug ||
-      String(route.params.subCategorySlug || '') !== expectedSubSlug
+      rawCatSlug !== matched.parent.slug ||
+      rawSubSlug !== expectedSubSlug
     ) {
-      syncUrlToCategory(matched.parent.label, matched.sub?.label || '', { replace: true })
+      syncUrlToCategory(nextParent, nextSub, { replace: true })
     }
   }
 }
@@ -11428,6 +11649,14 @@ function syncDetailFromRoute() {
   }
 
   if (!menu.value.length) return
+  if (
+    productId &&
+    selectedItem.value &&
+    String(selectedItem.value.Ma_hang || '') === productId &&
+    (showDetail.value || showDetailSidebar.value)
+  ) {
+    return
+  }
   const activeLang = String(locale.value || route.params.lang || 'vi').trim() || 'vi'
   const matched = findProductByUrlParams(
     menu.value,
@@ -11568,13 +11797,7 @@ const activeCategoryMatch = computed(() => {
     parent,
     sub,
     items: sub ? sub.items : parent.items,
-    canonicalPath: buildCategoryPathByLabels(
-      rawMenu.value,
-      displayConfig.value,
-      activeLang,
-      parent.label,
-      sub?.label || '',
-    ),
+    canonicalPath: buildCategoryPathBySlugs(activeLang, parent.slug, sub?.slug || ''),
   }
 })
 
@@ -11599,12 +11822,14 @@ const activeStorefrontSeo = computed(() => {
       displayConfig: displayConfig.value,
       brand: brandAssets.value,
       origin,
+      treesByLang: catalogTreesByLang.value,
     })
   }
 
   return buildStorefrontHomeSeo(brandAssets.value, activeLang, origin, {
     rawItems: rawMenu.value,
     displayConfig: displayConfig.value,
+    categories: catalogCategories.value,
     isRootPath: route.path === '/',
   })
 })
@@ -11678,10 +11903,24 @@ function syncStorefrontSeo() {
   }
 }
 
+let seoSyncTimer = null
+
+function scheduleStorefrontSeoSync() {
+  if (typeof window === 'undefined') return
+  if (seoSyncTimer) {
+    clearTimeout(seoSyncTimer)
+    seoSyncTimer = null
+  }
+  seoSyncTimer = setTimeout(() => {
+    seoSyncTimer = null
+    syncStorefrontSeo()
+  }, 60)
+}
+
 watch(
   activeStorefrontSeo,
   () => {
-    syncStorefrontSeo()
+    scheduleStorefrontSeoSync()
   },
   { immediate: true },
 )
@@ -12761,6 +13000,15 @@ function scrollCategories(direction = 1) {
   })
 }
 
+function centerActiveCategoryPill() {
+  const container = catScrollRef.value
+  const activePill = container?.querySelector('.sct-cat-pill.active')
+  if (!container || !activePill) return
+  const targetLeft =
+    activePill.offsetLeft - container.clientWidth / 2 + activePill.offsetWidth / 2
+  container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' })
+}
+
 function selectCategory(c, options = {}) {
   currentCategory.value = c
   currentSubCategory.value = ''
@@ -12776,12 +13024,7 @@ function selectCategory(c, options = {}) {
     syncUrlToCategory(c, '')
   }
 
-  const nextSubCats = getSubCategoriesForParent(
-    menu.value,
-    c,
-    String(locale.value || 'vi').trim() || 'vi',
-    displayConfig.value,
-  )
+  const nextSubCats = getHierarchySubCategories(c)
 
   if (nextSubCats.length && collapsedCatParents.value[c]) {
     collapsedCatParents.value = {
@@ -12802,12 +13045,9 @@ function selectCategory(c, options = {}) {
     }
   }
 
-  // đợi DOM update rồi scroll & căn pill đang chọn vào vùng nhìn thấy
+  // đợi DOM update rồi scroll & căn pill đang chọn vào vùng nhìn thấy (chỉ cuộn ngang để không xung đột scrollToTop)
   nextTick(() => {
-    const activePill = catScrollRef.value?.querySelector('.sct-cat-pill.active')
-    if (activePill && typeof activePill.scrollIntoView === 'function') {
-      activePill.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
-    }
+    centerActiveCategoryPill()
     scrollToTop()
   })
 }
@@ -12853,10 +13093,7 @@ function selectParentAndSub(parentCat, sub = '') {
   }
 
   nextTick(() => {
-    const activePill = catScrollRef.value?.querySelector('.sct-cat-pill.active')
-    if (activePill && typeof activePill.scrollIntoView === 'function') {
-      activePill.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' })
-    }
+    centerActiveCategoryPill()
     scrollToTop()
   })
 }
@@ -13064,6 +13301,10 @@ onUnmounted(() => {
     clearTimeout(liveListenersTimer)
     liveListenersTimer = null
   }
+  if (seoSyncTimer) {
+    clearTimeout(seoSyncTimer)
+    seoSyncTimer = null
+  }
   clearStorefrontThemeFromRoot()
   for (const timer of addedTimersByCode.values()) {
     clearTimeout(timer)
@@ -13224,24 +13465,40 @@ async function saveEditQty() {
   editingItem.value = null
 
   if (activeOrderId.value) {
-    const res = await upsertLiveOrderItem({
-      orderId: activeOrderId.value,
-      lineId: target.lineId,
-      item: {
-        Ma_hang: target.Ma_hang,
-        Ten_hang: target.Ten_hang,
-        So_luong: nextQty,
-        Ghi_chu: nextNote,
-        Nguoi_dat: nextAuthor,
-        Nguoi_dat_id: target.memberId || memberId,
-      },
-      memberId: target.memberId || memberId,
-      memberName: nextAuthor,
-      role: 'guest',
+    const oid = activeOrderId.value
+    const prevSnap = applyOptimisticLiveItem(target.lineId, {
+      Ma_hang: target.Ma_hang,
+      Ten_hang: target.Ten_hang,
+      So_luong: nextQty,
+      Ghi_chu: nextNote,
+      Nguoi_dat: nextAuthor,
+      Nguoi_dat_id: target.memberId || memberId,
     })
+    const res = await enqueueLiveOrderWrite(oid, () =>
+      upsertLiveOrderItem({
+        orderId: oid,
+        lineId: target.lineId,
+        item: {
+          Ma_hang: target.Ma_hang,
+          Ten_hang: target.Ten_hang,
+          So_luong: nextQty,
+          Ghi_chu: nextNote,
+          Nguoi_dat: nextAuthor,
+          Nguoi_dat_id: target.memberId || memberId,
+        },
+        memberId: target.memberId || memberId,
+        memberName: nextAuthor,
+        role: 'guest',
+      }),
+    )
     if (res?.kicked) handleKickedFromOrder()
     else if (res?.closed) resetClosedOrStaleOrder(true)
-    else if (res?.locked) triggerToast(t('group.lockedHint'), 'warn')
+    else if (res?.locked) {
+      if (prevSnap && pendingLiveItemWrites === 0) liveOrderData.value = prevSnap
+      triggerToast(t('group.lockedHint'), 'warn')
+    } else if (res?.success === false && prevSnap && pendingLiveItemWrites === 0) {
+      liveOrderData.value = prevSnap
+    }
   } else if (target.lineId && localCartLines.value[target.lineId]) {
     localCartLines.value = {
       ...localCartLines.value,
@@ -13276,10 +13533,10 @@ async function changeCartItemQtyDirect(item, delta) {
       t('group.guestDefault')
 
   if (activeOrderId.value) {
-    const res = await upsertLiveOrderItem({
-      orderId: activeOrderId.value,
-      lineId: item.lineId,
-      item: {
+    const oid = activeOrderId.value
+    const prevSnap = applyOptimisticLiveItem(
+      item.lineId,
+      {
         Ma_hang: item.Ma_hang,
         Ten_hang: item.Ten_hang,
         Gia_ban: item.unitPrice,
@@ -13289,14 +13546,36 @@ async function changeCartItemQtyDirect(item, delta) {
         Nguoi_dat: nextAuthor,
         Nguoi_dat_id: item.memberId || memberId,
       },
-      memberId: item.memberId || memberId,
-      memberName: nextAuthor,
-      role: 'guest',
-      deltaQty: Number(delta || 0),
-    })
+      { deltaQty: Number(delta || 0) },
+    )
+    const res = await enqueueLiveOrderWrite(oid, () =>
+      upsertLiveOrderItem({
+        orderId: oid,
+        lineId: item.lineId,
+        item: {
+          Ma_hang: item.Ma_hang,
+          Ten_hang: item.Ten_hang,
+          Gia_ban: item.unitPrice,
+          Don_vi_tien_te: item.Don_vi_tien_te,
+          Main_img: item.Main_img,
+          Ghi_chu: item.note || '',
+          Nguoi_dat: nextAuthor,
+          Nguoi_dat_id: item.memberId || memberId,
+        },
+        memberId: item.memberId || memberId,
+        memberName: nextAuthor,
+        role: 'guest',
+        deltaQty: Number(delta || 0),
+      }),
+    )
     if (res?.kicked) handleKickedFromOrder()
     else if (res?.closed) resetClosedOrStaleOrder(true)
-    else if (res?.locked) triggerToast(t('group.lockedHint'), 'warn')
+    else if (res?.locked) {
+      if (prevSnap && pendingLiveItemWrites === 0) liveOrderData.value = prevSnap
+      triggerToast(t('group.lockedHint'), 'warn')
+    } else if (res?.success === false && prevSnap && pendingLiveItemWrites === 0) {
+      liveOrderData.value = prevSnap
+    }
   } else if (item.lineId && localCartLines.value[item.lineId]) {
     localCartLines.value = {
       ...localCartLines.value,

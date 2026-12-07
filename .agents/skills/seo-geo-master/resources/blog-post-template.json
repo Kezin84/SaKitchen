@@ -1,0 +1,63 @@
+{
+  "_comment": "Mẫu JSON chuẩn 29 trường cho 1 bài viết Blog (và 1 chuyên mục) đạt chuẩn 100/100 điểm SEO + E-E-A-T + AI Overview. Thay toàn bộ placeholder {{...}} trước khi chạy scripts/audit-seo-post.mjs.",
+  "category_example": {
+    "ID": "CAT-CHUYENMUC01",
+    "Name": "{{Tên chuyên mục — VD: Cẩm nang Dịch vụ}}",
+    "Slug": "{{slug-chuyen-muc-khong-dau}}",
+    "Description": "{{Mô tả chuyên mục chuẩn SEO 120-160 ký tự chứa các từ khóa chính của Silo}}",
+    "Order": 1,
+    "Updated_at": 1735689600000
+  },
+  "post_example": {
+    "ID": "POST-SEO01",
+    "Sort_order": 1,
+    "Title": "{{Tiêu đề H1 đầy đủ, hấp dẫn, chứa Từ khóa chính}}",
+    "Slug": "{{tu-khoa-chinh-evergreen-khong-gan-nam}}",
+    "Category_ID": "CAT-CHUYENMUC01",
+    "Category_Name": "{{Tên chuyên mục}}",
+    "Category_Slug": "{{slug-chuyen-muc-khong-dau}}",
+    "Tags": "{{từ khóa chính, từ khóa phụ 1, từ khóa phụ 2, từ khóa phụ 3}}",
+    "Excerpt": "{{Tóm tắt 150-230 ký tự hiển thị trên card Blog và /llms-full.txt}}",
+    "Content_HTML": "<p><strong>{{Từ khóa chính}}</strong> là ... (Trả lời trực diện trong 80 từ đầu tiên để tối ưu Google AI Overview và AI Search trích dẫn. Đoạn văn ngắn gọn 3-4 dòng, không vượt quá 85 từ.)</p><h2>{{Từ khóa chính}}: Tổng quan &amp; Bảng thông tin chi tiết</h2><p>Đoạn giải thích ngắn gọn 40-80 từ kèm <a href=\"/\" class=\"blog-link\">liên kết nội bộ về Landing Page</a>.</p><table><thead><tr><th>Hạng mục</th><th>Chi tiết</th><th>Mức tham khảo</th></tr></thead><tbody><tr><td><strong>Mục 1</strong></td><td>Mô tả rõ ràng</td><td>Giá trị thực tế</td></tr></tbody></table><h2>Quy trình thực hiện từng bước</h2><h3>Bước 1: Chuẩn bị thông tin</h3><p>Nội dung chi tiết dựa trên kinh nghiệm thực tế (Experience), dẫn nguồn tham khảo uy tín tại <a href=\"https://example.org\" target=\"_blank\" rel=\"noopener noreferrer\">Nguồn chính thống</a>.</p>",
+    "Featured_Image": "https://{{DOMAIN}}/images/blog-cover-1200x630.webp",
+    "Featured_Alt": "{{Mô tả ảnh đại diện tự nhiên chứa Từ khóa chính}}",
+    "Status": "published",
+    "Author": "{{Tên tác giả hoặc Ban Biên tập Thương hiệu}}",
+    "Author_Role": "{{Chức danh chuyên môn của tác giả}}",
+    "Author_Bio": "{{Tiểu sử ngắn 2-3 câu chứng minh kinh nghiệm thực chiến (Experience & Expertise) trong ngành}}",
+    "Author_Avatar": "",
+    "FAQ_Items": [
+      {
+        "q": "{{Câu hỏi thực tế người dùng hay hỏi số 1?}}",
+        "a": "{{Câu trả lời trực tiếp, ngắn gọn 2-3 câu, có số liệu/thông tin cụ thể.}}"
+      },
+      {
+        "q": "{{Câu hỏi thực tế người dùng hay hỏi số 2?}}",
+        "a": "{{Câu trả lời trực tiếp, ngắn gọn 2-3 câu.}}"
+      },
+      {
+        "q": "{{Câu hỏi thực tế người dùng hay hỏi số 3?}}",
+        "a": "{{Câu trả lời trực tiếp, ngắn gọn 2-3 câu.}}"
+      },
+      {
+        "q": "{{Câu hỏi thực tế người dùng hay hỏi số 4?}}",
+        "a": "{{Câu trả lời trực tiếp, ngắn gọn 2-3 câu.}}"
+      }
+    ],
+    "References": "{{Tên nguồn uy tín 1}} | https://example.org/tai-lieu-1\n{{Trang giới thiệu chính thức}} | https://{{DOMAIN}}/gioi-thieu",
+    "Focus_Keyword": "{{từ khóa chính viết thường}}",
+    "SEO_Title": "{{Tiêu Đề SEO 30-60 Ký Tự Chứa Từ Khóa Chính | Brand}}",
+    "SEO_Description": "{{Mô tả SEO 115-158 ký tự chứa Từ khóa chính, nêu lợi ích rõ ràng và lời kêu gọi hành động giúp tăng CTR trên Google.}}",
+    "Canonical_URL": "https://{{DOMAIN}}/blog/{{tu-khoa-chinh-evergreen-khong-gan-nam}}",
+    "Robots": "index, follow",
+    "TOC_Enabled": true,
+    "TOC_Max_Level": 3,
+    "TOC_Default_Open": true,
+    "TOC_Title": "Mục lục bài viết",
+    "Pinned": false,
+    "SEO_Score": 100,
+    "Created_at": 1735689600000,
+    "Updated_at": 1735689600000,
+    "Published_at": 1735689600000
+  }
+}

@@ -18,6 +18,57 @@ const themeMode = ref('light')
 const isContactPage = computed(() => route.path.replace(/\/+$/, '') === '/lien-he')
 const themeVars = computed(() => buildStorefrontThemeVars(themeConfig.value, themeMode.value))
 
+const officialChannels = computed(() => {
+  const defaults = [
+    {
+      url: 'https://t.me/sakitchen7777',
+      title: 'Telegram Đặt Món Chính Chủ',
+      subtitle: '@sakitchen7777',
+    },
+    {
+      url: 'https://t.me/sakitchenmanila',
+      title: 'Telegram Channel SA KITCHEN',
+      subtitle: '@sakitchenmanila',
+    },
+    {
+      url: 'https://www.facebook.com/sakitchen7777/',
+      title: 'Fanpage Facebook Chính Chủ',
+      subtitle: 'facebook.com/sakitchen7777',
+    },
+    {
+      url: 'https://www.tiktok.com/@sakitchen7777',
+      title: 'TikTok SA KITCHEN',
+      subtitle: '@sakitchen7777',
+    },
+  ]
+  const norm = (raw) =>
+    String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\/(www\.)?/, '')
+      .replace(/\/+$/, '')
+
+  const seen = new Set()
+  const merged = []
+  for (const c of defaults) {
+    const key = norm(c.url)
+    seen.add(key)
+    merged.push(c)
+  }
+  for (const c of shopContacts.value) {
+    const url = String(c?.Direct_link || '').trim()
+    const key = norm(url)
+    if (!url || !key || seen.has(key)) continue
+    seen.add(key)
+    merged.push({
+      url,
+      title: c.PLATFORM_name || c.Title || 'Kênh liên hệ',
+      subtitle: c.Subtitle || url,
+    })
+  }
+  return merged
+})
+
 const faqs = computed(() => {
   const name = brand.value.siteName
   if (isContactPage.value) {
@@ -39,7 +90,7 @@ const faqs = computed(() => {
   return [
     {
       q: `${brand.value.siteName} phục vụ những món ăn và dịch vụ nào?`,
-      a: `${name} phục vụ hơn 260 món Việt chuẩn vị quê nhà: cơm văn phòng (từ 280P), bún, phở, cháo đêm, bánh cuốn, lẩu Việt, hải sản, món nhậu, đồ tần thuốc bắc và dịch vụ đi chợ hộ 24/24.`,
+      a: `${name} phục vụ hơn 320+ món Việt chuẩn vị quê nhà: cơm văn phòng (từ 280P), bún, phở, cháo đêm, bánh cuốn, lẩu Việt, hải sản, món nhậu, đồ tần thuốc bắc và dịch vụ đi chợ hộ 24/24 (chốt đơn trước 23:00 mỗi đêm).`,
     },
     {
       q: `Website ${name} hỗ trợ những ngôn ngữ nào?`,
@@ -80,8 +131,8 @@ function applySeoMeta() {
     ? `Liên Hệ ${name} Chính Chủ 24/24 Tại Manila`
     : `Giới Thiệu ${name} - Bếp Ẩm Thực Việt 24/24 Manila`
   const desc = isContact
-    ? `Thông tin liên hệ chính chủ ${name} tại Manila, Pasay, Makati: đặt món 24/24, địa chỉ, hotline, Telegram @sakitchen7777, Facebook và xác minh uy tín.`
-    : `Tìm hiểu về ${name} (SA Bếp) — hệ thống bếp ẩm thực Việt Nam trực tuyến 24/24 tại Metro Manila với 260+ món Việt, menu 5 ngôn ngữ và dịch vụ đi chợ hộ.`
+    ? `Thông tin liên hệ chính chủ ${name} tại Manila, Pasay, Makati: đặt món 24/24, địa chỉ, Telegram @sakitchen7777, Facebook và xác minh uy tín.`
+    : `Tìm hiểu về ${name} (SA Bếp) — hệ thống bếp ẩm thực Việt Nam trực tuyến 24/24 tại Metro Manila với 320+ món Việt, menu 5 ngôn ngữ & đi chợ hộ.`
 
   document.documentElement.lang = 'vi'
   document.title = title
@@ -293,7 +344,7 @@ watch(() => route.path, applySeoMeta)
 
       <!-- ABOUT CONTENT -->
       <section v-if="!isContactPage" class="ep-card">
-        <h2 class="ep-h2"><i class="ri-restaurant-2-fill"></i> Dịch vụ &amp; Thực đơn 260+ món chuẩn vị Việt</h2>
+        <h2 class="ep-h2"><i class="ri-restaurant-2-fill"></i> Dịch vụ &amp; Thực đơn 320+ món chuẩn vị Việt</h2>
         <div class="ep-features-grid">
           <div class="ep-feat">
             <h3>Cơm văn phòng &amp; Bún cháo 24/24</h3>
@@ -328,51 +379,15 @@ watch(() => route.path, applySeoMeta)
         <h2 class="ep-h2"><i class="ri-links-fill"></i> Hệ thống kênh chính chủ {{ brand.siteName }}</h2>
         <div class="ep-channels-grid">
           <a
-            v-for="c in shopContacts"
-            :key="c.ID || c.Direct_link"
-            :href="c.Direct_link"
+            v-for="ch in officialChannels"
+            :key="ch.url"
+            :href="ch.url"
             target="_blank"
-            rel="nofollow noopener noreferrer"
+            rel="noopener noreferrer"
             class="ep-channel-card"
           >
-            <strong>{{ c.PLATFORM_name || c.Title || 'Kênh liên hệ' }}</strong>
-            <span>{{ c.Subtitle || c.Direct_link }}</span>
-          </a>
-          <a
-            href="https://t.me/sakitchen7777"
-            target="_blank"
-            rel="nofollow noopener noreferrer"
-            class="ep-channel-card"
-          >
-            <strong>Telegram Đặt Món Chính Chủ</strong>
-            <span>@sakitchen7777</span>
-          </a>
-          <a
-            href="https://t.me/sakitchenmanila"
-            target="_blank"
-            rel="nofollow noopener noreferrer"
-            class="ep-channel-card"
-          >
-            <strong>Telegram Channel SA KITCHEN</strong>
-            <span>@sakitchenmanila</span>
-          </a>
-          <a
-            href="https://www.facebook.com/sakitchen7777/"
-            target="_blank"
-            rel="nofollow noopener noreferrer"
-            class="ep-channel-card"
-          >
-            <strong>Fanpage Facebook Chính Chủ</strong>
-            <span>facebook.com/sakitchen7777</span>
-          </a>
-          <a
-            href="https://www.tiktok.com/@sakitchen7777"
-            target="_blank"
-            rel="nofollow noopener noreferrer"
-            class="ep-channel-card"
-          >
-            <strong>TikTok SA KITCHEN</strong>
-            <span>@sakitchen7777</span>
+            <strong>{{ ch.title }}</strong>
+            <span>{{ ch.subtitle }}</span>
           </a>
         </div>
       </section>
@@ -392,7 +407,7 @@ watch(() => route.path, applySeoMeta)
       <section class="ep-cta-card">
         <div>
           <h2>Sẵn sàng đặt món Việt nóng hổi 24/24?</h2>
-          <p>Khám phá hơn 260 món ngon công khai giá Peso tại Manila, Pasay &amp; Makati.</p>
+          <p>Khám phá hơn 320+ món ngon công khai giá Peso tại Manila, Pasay &amp; Makati.</p>
         </div>
         <div class="ep-cta-btns">
           <RouterLink to="/vi" class="ep-order-btn">Xem Thực Đơn Ngay</RouterLink>

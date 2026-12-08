@@ -1,16 +1,18 @@
 #!/usr/bin/env node
 /**
- * Standalone SEO & E-E-A-T Post Auditor (100-Point Checklist)
+ * Standalone SEO, E-E-A-T & AEO Post Auditor (100-Point Checklist)
  *
  * Usage:
  *   node .agents/skills/seo-geo-master/scripts/audit-seo-post.mjs <path-to-post-or-array.json>
+ *   node .agents/skills/seo-geo-master/scripts/audit-seo-post.mjs https://<firebase-rtdb>/blog_posts.json
  *
- * Accepts a JSON file containing either:
+ * Accepts either a local JSON file or an HTTPS JSON URL containing:
  *   - A single article object, OR
- *   - An array of article objects.
+ *   - An array of article objects, OR
+ *   - A Firebase key->article map (auto-filters published articles when Status exists).
  *
- * Evaluates all 12 core SEO + E-E-A-T + Readability checks (100 points total).
- * Exits with code 0 when EVERY article scores 100/100 with zero structural errors,
+ * Evaluates all 12 core SEO + E-E-A-T + AEO/FAQ-Schema + Readability checks (100 points total).
+ * Exits with code 0 when EVERY article scores 100/100 with zero structural/AEO errors,
  * or code 1 if any article has warnings/failures.
  */
 
@@ -179,9 +181,9 @@ function auditArticle(post = {}) {
   if (wordCount >= 800) score += 12
   else issues.push(`Word count ${wordCount} < 800 minimum`)
 
-  // 9. Headings (>= 2 H2), 0 H1 inside body, readable paragraphs (8 pts)
-  if (h2Matches.length >= 2 && longParagraphCount <= 2) score += 8
-  else issues.push(`Heading/readability issue: H2=${h2Matches.length}, longParagraphs(>110w)=${longParagraphCount}`)
+  // 9. Headings (>= 2 H2), 0 H1 inside body, readable paragraphs (<= 110 words/p) (8 pts)
+  if (h2Matches.length >= 2 && longParagraphCount === 0) score += 8
+  else issues.push(`Heading/readability issue: H2=${h2Matches.length}, longParagraphs(>110w)=${longParagraphCount} (must be 0)`)
   if (h1Count > 0) issues.push(`Found ${h1Count} <h1> tag(s) inside Content_HTML (must be 0)`)
 
   // 10. Featured Image + Alt & inline image Alts (7 pts)
@@ -194,13 +196,21 @@ function auditArticle(post = {}) {
   if (internalLinks >= 1 && kwDensity <= 3.2) score += 7
   else issues.push(`Links/Density issue: internalLinks=${internalLinks}, kwDensity=${kwDensity}%`)
 
-  // 12. E-E-A-T signals: Author Bio/Role + Citations/Outbound + FAQ (7 pts)
+  // 12. Full 3/3 E-E-A-T + AEO signals: Author Bio/Role + Citations/References + FAQ_Items (>= 3) (7 pts)
   const hasAuthor = Boolean(String(post.Author_Bio || post.Author_Role || '').trim())
   const hasCitations = refs.length > 0 || outboundLinks > 0
-  const hasFaq = faqs.length > 0
+  const hasFaq = faqs.length >= 3
   const eeatCount = (hasAuthor ? 1 : 0) + (hasCitations ? 1 : 0) + (hasFaq ? 1 : 0)
-  if (eeatCount >= 2) score += 7
-  else issues.push(`Low E-E-A-T signals (${eeatCount}/3): author=${hasAuthor}, citations=${hasCitations}, faq=${hasFaq}`)
+  if (eeatCount === 3) score += 7
+  else issues.push(`Incomplete E-E-A-T/AEO signals (${eeatCount}/3): authorRoleOrBio=${hasAuthor}, citations=${hasCitations}, faqItems=${faqs.length} (need >= 3)`)
+
+  // AEO FAQ-Schema Integrity Check (prevent missing FAQPage JSON-LD or duplicate FAQ rendering)
+  const hasInlineFaqHeading = /<h2\b[^>]*>[^<]*(?:Câu hỏi thường gặp|FAQ)[^<]*<\/h2>/i.test(contentHtml)
+  if (hasInlineFaqHeading && faqs.length === 0) {
+    issues.push('Found FAQ <h2> inside Content_HTML while FAQ_Items is empty (no FAQPage JSON-LD will be generated)')
+  } else if (hasInlineFaqHeading && faqs.length > 0) {
+    issues.push('Duplicate FAQ detected: both Content_HTML FAQ <h2> and FAQ_Items are present (remove inline FAQ block)')
+  }
 
   return {
     id: post.ID || post.id || slug || '(untitled)',
@@ -221,19 +231,41 @@ function auditArticle(post = {}) {
 
 const targetArg = process.argv[2]
 if (!targetArg) {
-  console.error('Usage: node audit-seo-post.mjs <path-to-article-or-batch.json>')
+  console.error('Usage: node audit-seo-post.mjs <path-to-article-or-batch.json | https://.../blog_posts.json>')
   process.exit(2)
 }
 
-const resolved = path.resolve(targetArg)
-if (!fs.existsSync(resolved)) {
-  console.error(`File not found: ${resolved}`)
-  process.exit(2)
+let parsed
+if (/^https?:\/\//i.test(targetArg)) {
+  const res = await fetch(targetArg, { headers: { Accept: 'application/json' } })
+  if (!res.ok) {
+    console.error(`Failed to fetch ${targetArg}: HTTP ${res.status}`)
+    process.exit(2)
+  }
+  parsed = await res.json()
+} else {
+  const resolved = path.resolve(targetArg)
+  if (!fs.existsSync(resolved)) {
+    console.error(`File not found: ${resolved}`)
+    process.exit(2)
+  }
+  const raw = fs.readFileSync(resolved, 'utf8').replace(/^\uFEFF/, '')
+  parsed = JSON.parse(raw)
 }
 
-const raw = fs.readFileSync(resolved, 'utf8').replace(/^\uFEFF/, '')
-const parsed = JSON.parse(raw)
-const items = Array.isArray(parsed) ? parsed : [parsed]
+let items = []
+if (Array.isArray(parsed)) {
+  items = parsed
+} else if (parsed && typeof parsed === 'object') {
+  const looksLikeSinglePost = Boolean(parsed.Title || parsed.title || parsed.Content_HTML || parsed.contentHtml)
+  if (looksLikeSinglePost) {
+    items = [parsed]
+  } else {
+    items = Object.values(parsed).filter(
+      (v) => v && typeof v === 'object' && (!v.Status || String(v.Status).toLowerCase() === 'published'),
+    )
+  }
+}
 
 let failCount = 0
 for (const item of items) {

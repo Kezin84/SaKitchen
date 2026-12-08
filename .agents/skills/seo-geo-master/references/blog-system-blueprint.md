@@ -64,9 +64,30 @@ Giữ URL ngắn gọn, không dấu, không gắn năm, cách trang chủ tối
 
 ---
 
-## 4. Trang Admin Blog tùy chọn (`/admin/bai-viet` — nếu chọn Hướng 2)
+## 4. Blueprint Mở rộng cho Web Dịch vụ / B2B / SaaS / Personal Brand (Commercial & Trust Hub)
 
-Nếu dự án cần CMS quản trị ngay trên web, chỉ cần 3 tab gọn:
-1. **Danh sách bài viết:** Lọc theo `Tất cả / Đã đăng / Nháp / Ẩn`, lọc chuyên mục, tìm kiếm, ghim bài, hiển thị huy hiệu điểm SEO (`100/100`).
-2. **Quản lý chuyên mục:** CRUD chuyên mục (`ID`, `Name`, `Slug`, `Description`, `Order`).
-3. **Trình soạn thảo chuẩn SEO:** Rich-text editor (TipTap/Quill/Markdown) + cột bên phải hiển thị **Live SEO Score 100 điểm** + **Google SERP Preview (Desktop & Mobile)** + ô nhập `FAQ_Items`, `References`, `Author_Role`, `Author_Bio`, `Canonical_URL`, `Robots`.
+Ngoài 3 trang Blog, với website **chuyên viên tư vấn, agency, B2B hoặc phần mềm SaaS**, bổ sung bộ **5 trang Money & Trust Pages** để phủ trọn Commercial Intent & E-E-A-T:
+
+| Route mẫu | Vai trò SEO / AEO / E-E-A-T | Schema JSON-LD chuẩn |
+|---|---|---|
+| `/` | Trang chủ định danh thương hiệu cá nhân / tổ chức | `WebSite` + `Person` (nếu chuyên viên/chuyên gia) + `LocalBusiness` / `Organization` |
+| `/phi-dich-vu` *(301 từ `/bang-gia` nếu có)* | Money Page bảng giá & gói dịch vụ | `WebPage` + `OfferCatalog` (`Offer` kèm `priceSpecification` chu kỳ tháng/năm & `itemOffered: SoftwareApplication/Service`) + `BreadcrumbList` + `FAQPage` |
+| `/nganh-hang` *(hoặc `/giai-phap`)* | Hub giải pháp theo từng lĩnh vực/nhóm khách hàng | `WebPage` + `ItemList` + `BreadcrumbList` + `FAQPage` |
+| `/bao-hanh` *(hoặc `/chinh-sach`)* | Tín hiệu **Trustworthiness** (bảo hành, hỗ trợ, cam kết) | `WebPage` + `BreadcrumbList` + `FAQPage` |
+| `/bang-tin` & `/bang-tin/:postId` | Tín hiệu **Experience** (ảnh bàn giao, lắp đặt, feedback thật) + `feed-sitemap.xml` | `CollectionPage` cho `/bang-tin`; **`SocialMediaPosting`** riêng cho từng `/bang-tin/:postId` |
+| `/gioi-thieu` & `/lien-he` | Trang Entity NAP, bản đồ, kênh MXH & **Nhóm cộng đồng chính chủ** | `AboutPage` / `ContactPage` + `Person`/`LocalBusiness` + `BreadcrumbList` + `FAQPage` |
+
+> [!IMPORTANT]
+> **Kiểm soát Title Money Pages:** Không chỉ kiểm độ dài Title 30–60 ký tự cho Blog — mọi trang Money/Trust Page (`/`, `/phi-dich-vu`, `/nganh-hang`, `/bao-hanh`, `/lien-he`) đều phải giữ **`<title>` ≤ 60 ký tự** và **`meta description` 110–160 ký tự**, tránh bị Google cắt đuôi trên SERP.
+
+---
+
+## 5. Trang Admin CMS tùy chọn (`/admin/bai-viet`, `/admin/lien-he` — nếu chọn Hướng 2)
+
+Nếu dự án cần CMS quản trị ngay trên web:
+1. **Admin Blog (`/admin/bai-viet`):** 3 tab gọn:
+   - **Danh sách bài viết:** Lọc theo `Tất cả / Đã đăng / Nháp / Ẩn`, lọc chuyên mục, tìm kiếm, ghim bài, huy hiệu điểm SEO (`100/100`).
+   - **Quản lý chuyên mục:** CRUD chuyên mục (`ID`, `Name`, `Slug`, `Description`, `Order`).
+   - **Trình soạn thảo chuẩn SEO:** Rich-text editor (TipTap/Quill/Markdown) + cột phải hiển thị **Live SEO Score 100 điểm** + **Google SERP Preview** + ô nhập `FAQ_Items`, `References`, `Author_Role`, `Author_Bio`, `Canonical_URL`, `Robots`.
+2. **Admin Liên hệ, Entity NAP & Cộng đồng (`/admin/lien-he`):**
+   - Cho phép tùy chỉnh realtime thông tin NAP, SEO Title/Description trang chủ & Money Pages, danh sách **Kênh MXH + QR**, và mục riêng **Custom Nhóm Cộng đồng** (thêm/sửa/xóa, sắp xếp thứ tự, bật/tắt hiển thị, upload ảnh cover, và **cờ `includeInSameAs`** để chủ web chỉ đưa các nhóm cộng đồng chính chủ vào Schema `sameAs`, tách bạch hoàn toàn khỏi link đối tác/demo bên thứ 3).

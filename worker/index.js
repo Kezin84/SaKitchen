@@ -941,7 +941,7 @@ function shouldForceBrandRefresh(url) {
   return reqV !== cachedBrand.version
 }
 
-function withSecurityHeaders(response) {
+function withSecurityHeaders(response, extraHeaders = null) {
   const headers = new Headers(response.headers)
   headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
   headers.set('X-Content-Type-Options', 'nosniff')
@@ -951,6 +951,11 @@ function withSecurityHeaders(response) {
     'Content-Security-Policy',
     "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org",
   )
+  if (extraHeaders && typeof extraHeaders === 'object') {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (v !== undefined && v !== null && v !== '') headers.set(k, String(v))
+    }
+  }
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -958,8 +963,31 @@ function withSecurityHeaders(response) {
   })
 }
 
+const STATIC_ASSET_EXT_RE =
+  /\.(?:js|mjs|cjs|css|map|png|jpe?g|webp|gif|svg|ico|avif|woff2?|ttf|eot|otf|json|xml|txt|pdf|xlsx?|csv|mp4|webm|mp3|wav|webmanifest)$/i
+
+async function fetchSpaIndexHtml(origin, env) {
+  const indexUrl = new URL('/index.html', origin)
+  return env.ASSETS.fetch(new Request(indexUrl.toString(), { method: 'GET' }))
+}
+
+function finalizeHtmlResponse(request, response) {
+  if (request.method === 'HEAD') {
+    return new Response(null, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    })
+  }
+  return response
+}
+
 function rewritePageHtml(response, brand, origin, seoOverride = null) {
-  if (typeof HTMLRewriter === 'undefined') return withSecurityHeaders(response)
+  const seoRobots = seoOverride?.robots || DEFAULT_INDEX_ROBOTS
+  const extraHeaders = String(seoRobots).toLowerCase().includes('noindex')
+    ? { 'X-Robots-Tag': 'noindex, nofollow' }
+    : null
+  if (typeof HTMLRewriter === 'undefined') return withSecurityHeaders(response, extraHeaders)
   const v = encodeURIComponent(brand.version)
   const defaultShareUrl = `${origin}/og-share.jpg?v=${v}`
   const faviconIcoHref = `/favicon.ico?v=${v}`
@@ -972,13 +1000,22 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
   const seoTitle = seoOverride?.title || brand.seoTitle
   const seoDescription = seoOverride?.description || brand.seoDescription
   const seoKeywords = seoOverride?.keywords || brand.seoKeywords
-  const seoRobots = seoOverride?.robots || DEFAULT_INDEX_ROBOTS
   const canonicalUrl = seoOverride?.canonical || `${origin}/vi`
   const ogType = seoOverride?.ogType || 'restaurant'
   const shareUrl = seoOverride?.image || defaultShareUrl
   const jsonLdObj = seoOverride?.jsonLd || buildSeoJsonLdGraph(brand, origin)
-  const jsonLdStr = JSON.stringify(jsonLdObj)
+  const safeJsonLdStr = JSON.stringify(jsonLdObj).replace(/</g, '\\u003c')
   const noscriptHtml = seoOverride?.noscriptHtml || ''
+  const articleMetaTags = [
+    seoOverride?.articlePublishedTime
+      ? `<meta property="article:published_time" content="${escapeHtml(seoOverride.articlePublishedTime)}" />`
+      : '',
+    seoOverride?.articleModifiedTime
+      ? `<meta property="article:modified_time" content="${escapeHtml(seoOverride.articleModifiedTime)}" />`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n  ')
   const hreflangTagsHtml =
     Array.isArray(seoOverride?.alternates) && seoOverride.alternates.length
       ? '\n  ' +
@@ -1027,6 +1064,9 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
     .on('meta[property="og:type"]', {
       element(el) {
         el.setAttribute('content', ogType)
+        if (articleMetaTags) {
+          el.after(`\n  ${articleMetaTags}`, { html: true })
+        }
       },
     })
     .on('meta[property="og:url"]', {
@@ -1107,7 +1147,7 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
     })
     .on('script#sa-seo-jsonld', {
       element(el) {
-        el.setInnerContent(jsonLdStr)
+        el.setInnerContent(safeJsonLdStr, { html: true })
       },
     })
 
@@ -1120,11 +1160,10 @@ function rewritePageHtml(response, brand, origin, seoOverride = null) {
     })
   }
 
-  return withSecurityHeaders(rewriter.transform(response))
+  return withSecurityHeaders(rewriter.transform(response), extraHeaders)
 }
 
-export default {
-  async fetch(request, env, ctx) {
+async function handleRequest(request, env, ctx) {
     const url = new URL(request.url)
 
     // Enforce HTTPS + root domain for production requests so Google consolidates on https://sakitchen.shop
@@ -1276,13 +1315,61 @@ export default {
     }
 
     if (env.ASSETS) {
-      const assetRes = await env.ASSETS.fetch(request)
-      const contentType = String(assetRes.headers.get('Content-Type') || '')
-      if (request.method === 'GET' && contentType.includes('text/html')) {
-        // About (/gioi-thieu) & Contact (/lien-he) Entity Pages SSR SEO (NAP + LocalBusiness + FAQPage)
-        if (pathname === '/gioi-thieu' || pathname === '/lien-he') {
+      // Serve real static files directly (except root '/' which always receives dynamic SSR)
+      if (pathname !== '/') {
+        const directAsset = await env.ASSETS.fetch(request)
+        const directCt = String(directAsset.headers.get('Content-Type') || '').toLowerCase()
+        if (directAsset.ok && !directCt.includes('text/html')) {
+          return directAsset
+        }
+        if (STATIC_ASSET_EXT_RE.test(pathname)) {
+          return new Response('Not Found', {
+            status: 404,
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Cache-Control': 'public, max-age=300',
+            },
+          })
+        }
+      }
+
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        const assetRes = await fetchSpaIndexHtml(url.origin, env)
+        const contentType = String(assetRes.headers.get('Content-Type') || '')
+        if (!assetRes.ok || !contentType.includes('text/html')) {
+          return assetRes
+        }
+
+        // Private / Admin / Login / CRM routes -> serve SPA shell with strict noindex + X-Robots-Tag
+        if (
+          pathname === '/admin' ||
+          pathname.startsWith('/admin/') ||
+          pathname === '/login' ||
+          pathname === '/crm' ||
+          pathname.startsWith('/crm/')
+        ) {
           const brand = await getLiveBrandConfig(env)
+          return finalizeHtmlResponse(
+            request,
+            rewritePageHtml(assetRes, brand, url.origin, {
+              lang: 'vi',
+              title: `Quản trị hệ thống - ${brand.siteName}`,
+              description: `Khu vực quản trị nội bộ ${brand.siteName}.`,
+              robots: 'noindex, nofollow',
+              canonical: `${url.origin}${pathname}`,
+              ogType: 'website',
+            }),
+          )
+        }
+
+        // About (/gioi-thieu) & Contact (/lien-he) Entity Pages SSR SEO (NAP + LocalBusiness + FAQPage synced with visible SSR HTML)
+        if (pathname === '/gioi-thieu' || pathname === '/lien-he') {
+          const [brand, catalog] = await Promise.all([
+            getLiveBrandConfig(env),
+            getLiveCatalogData(env),
+          ])
           const isContact = pathname === '/lien-he'
+          const totalLabel = catalog.items.length > 0 ? `${catalog.items.length}+` : '320+'
           const pageCanonical = `${url.origin}${pathname}`
           const pageTitle = isContact
             ? fitSeoTitle(
@@ -1298,27 +1385,35 @@ export default {
                 60,
               )
           const pageDesc = isContact
-            ? `Thông tin liên hệ chính chủ ${brand.siteName} tại Manila, Pasay, Makati: đặt món 24/24, địa chỉ, hotline, Telegram @sakitchen7777 và xác minh uy tín.`
-            : `Tìm hiểu về ${brand.siteName} (SA Bếp) — hệ thống bếp ẩm thực Việt Nam trực tuyến 24/24 tại Metro Manila với 260+ món Việt, menu 5 ngôn ngữ & đi chợ hộ.`
+            ? `Thông tin liên hệ chính chủ ${brand.siteName} tại Manila, Pasay, Makati: đặt món 24/24, địa chỉ, Telegram @sakitchen7777, Facebook và xác minh uy tín.`
+            : `Tìm hiểu về ${brand.siteName} (SA Bếp) — hệ thống bếp ẩm thực Việt Nam trực tuyến 24/24 tại Metro Manila với ${totalLabel} món Việt, menu 5 ngôn ngữ & đi chợ hộ.`
           const entityFaqs = isContact
             ? [
                 {
                   q: `Làm sao đặt món nhanh nhất tại ${brand.siteName}?`,
-                  a: `Đặt trực tiếp trên sakitchen.shop (5 ngôn ngữ, đặt đơn nhóm) hoặc nhắn Telegram chính chủ @sakitchen7777 để được xác nhận ngay 24/24.`,
+                  a: `Bạn có thể đặt trực tiếp trên menu online tại sakitchen.shop (hỗ trợ 5 ngôn ngữ và đặt đơn nhóm tách bill) hoặc nhắn trực tiếp Telegram chính chủ @sakitchen7777 để được xác nhận ngay 24/24.`,
                 },
                 {
                   q: `${brand.siteName} giao đồ ăn ở những khu vực nào tại Manila?`,
-                  a: `Giao nhanh 24/24 tại Pasay, Makati, Malate, BGC, Parañaque và toàn Metro Manila; freeship Pasay & Makati cho đơn từ 2.700P.`,
+                  a: `${brand.siteName} giao nhanh 24/24 tại Pasay, Makati, Malate, BGC, Parañaque và toàn khu vực Metro Manila. Miễn phí giao hàng (freeship) khu vực Pasay & Makati cho đơn từ 2.700P.`,
+                },
+                {
+                  q: `Làm thế nào kiểm tra kênh liên hệ & STK chính chủ của ${brand.siteName}?`,
+                  a: `Bạn có thể kiểm tra trực tiếp danh thiếp xác minh chính chủ của ${brand.siteName} trên CheckLuaDao.online và chỉ giao dịch qua các kênh niêm yết công khai tại trang Liên hệ này.`,
                 },
               ]
             : [
                 {
                   q: `${brand.siteName} phục vụ những món ăn và dịch vụ nào?`,
-                  a: `Hơn 260 món Việt chuẩn vị: cơm văn phòng từ 280P, bún, phở, cháo đêm, lẩu Việt, hải sản, món nhậu, đồ tần thuốc bắc và đi chợ hộ 24/24.`,
+                  a: `${brand.siteName} phục vụ hơn ${totalLabel} món Việt chuẩn vị quê nhà: cơm văn phòng (từ 280P), bún, phở, cháo đêm, bánh cuốn, lẩu Việt, hải sản, món nhậu, đồ tần thuốc bắc và dịch vụ đi chợ hộ 24/24 (chốt đơn trước 23:00 mỗi đêm).`,
                 },
                 {
                   q: `Website ${brand.siteName} hỗ trợ những ngôn ngữ nào?`,
-                  a: `Hỗ trợ đủ 5 ngôn ngữ: Tiếng Việt, English, 中文, Filipino và 한국어.`,
+                  a: `Thực đơn trực tuyến hỗ trợ đầy đủ 5 ngôn ngữ: Tiếng Việt (/vi), English (/en), 中文 (/zh-CN), Filipino (/fil) và 한국어 (/ko), giúp khách Việt và bạn bè quốc tế dễ dàng đặt món.`,
+                },
+                {
+                  q: `${brand.siteName} có hỗ trợ đặt đơn nhóm cho văn phòng không?`,
+                  a: `Có. Tính năng Đặt đơn nhóm (Group Order) trên sakitchen.shop cho phép mỗi thành viên tự chọn món bằng điện thoại riêng và tự động tách bill từng người cực tiện lợi.`,
                 },
               ]
           const baseGraph = buildSeoJsonLdGraph(brand, url.origin)
@@ -1355,40 +1450,80 @@ export default {
               },
             ],
           }
+          const entityServicesHtml = isContact
+            ? ''
+            : `<section><h2>Dịch vụ &amp; Thực đơn ${escapeHtml(totalLabel)} món chuẩn vị Việt</h2>` +
+              `<ul>` +
+              `<li><strong>Cơm văn phòng &amp; Bún cháo 24/24:</strong> Phục vụ liên tục ngày đêm từ 280P: cơm sườn, cơm ba chỉ cháy cạnh, bún bò, cháo đêm, bánh cuốn nóng hổi.</li>` +
+              `<li><strong>Lẩu, Hải sản &amp; Tiệc nhậu tại nhà:</strong> Đặt tiệc lẩu Việt, gà ngon, vịt, hải sản tươi sống và đồ tần thuốc bắc giao tận nơi tại Pasay, Makati, BGC, Malate.</li>` +
+              `<li><strong>Menu 5 ngôn ngữ &amp; Đặt đơn nhóm:</strong> Hỗ trợ Tiếng Việt, English, 中文, Filipino và 한국어; đặt đơn nhóm tự động tách bill theo từng thành viên.</li>` +
+              `<li><strong>Đi chợ hộ &amp; Tạp hóa Việt Nam:</strong> Thực phẩm tươi sống 100% đi chợ mỗi ngày (đặt trước 23:00), freeship Pasay &amp; Makati cho đơn từ 2.700P.</li>` +
+              `</ul></section>`
+          const entityChannelsHtml =
+            `<section><h2>Hệ thống kênh chính chủ ${escapeHtml(brand.siteName)}</h2><ul>` +
+            `<li><a href="https://t.me/sakitchen7777">Telegram Đặt Món Chính Chủ (@sakitchen7777)</a></li>` +
+            `<li><a href="https://t.me/sakitchenmanila">Telegram Channel SA KITCHEN (@sakitchenmanila)</a></li>` +
+            `<li><a href="https://www.facebook.com/sakitchen7777/">Fanpage Facebook Chính Chủ (SA Bếp)</a></li>` +
+            `<li><a href="https://www.tiktok.com/@sakitchen7777">TikTok SA KITCHEN (@sakitchen7777)</a></li>` +
+            `<li><a href="https://www.checkluadao.online/shops/-P6YqC6_2dnzVXOk1UkM">Xác minh uy tín chính chủ trên CheckLuaDao.online</a></li>` +
+            `</ul></section>`
+          const entityFaqHtml =
+            `<section><h2>Câu hỏi thường gặp</h2>` +
+            entityFaqs
+              .map((f) => `<article><h3>${escapeHtml(f.q)}</h3><p>${escapeHtml(f.a)}</p></article>`)
+              .join('') +
+            `</section>`
           const entityNoscript =
             `<noscript id="sa-ssr-entity"><main>` +
             `<nav><a href="${escapeHtml(`${url.origin}/vi`)}">${escapeHtml(brand.siteName)}</a> / <span>${isContact ? 'Liên hệ' : 'Giới thiệu'}</span></nav>` +
             `<h1>${escapeHtml(pageTitle)}</h1>` +
             `<p>${escapeHtml(pageDesc)}</p>` +
-            `<p><strong>Địa chỉ:</strong> ${escapeHtml(brand.shopAddress || 'Manila · Pasay · Makati, Philippines')}${brand.shopPhone ? ` · <strong>Hotline:</strong> ${escapeHtml(brand.shopPhone)}` : ''}</p>` +
-            `<p><a href="${escapeHtml(`${url.origin}/vi`)}">Thực đơn 260+ món</a> | <a href="${escapeHtml(`${url.origin}/blog`)}">Blog</a> | <a href="${escapeHtml(`${url.origin}${isContact ? '/gioi-thieu' : '/lien-he'}`)}">${isContact ? 'Giới thiệu' : 'Liên hệ'}</a></p>` +
+            `<section><h2>Thông tin định danh chính thức (NAP)</h2><ul>` +
+            `<li><strong>Tên thương hiệu:</strong> ${escapeHtml(brand.siteName)} (SA Bếp)</li>` +
+            `<li><strong>Khu vực phục vụ:</strong> ${escapeHtml(brand.shopAddress || 'Manila · Pasay · Makati, Philippines')}</li>` +
+            `<li><strong>Giờ hoạt động:</strong> Mở cửa 24/24 tất cả các ngày trong tuần (Đi chợ hộ chốt trước 23:00 mỗi đêm)</li>` +
+            (brand.shopPhone ? `<li><strong>Hotline:</strong> ${escapeHtml(brand.shopPhone)}</li>` : '') +
+            (brand.shopEmail ? `<li><strong>Email:</strong> ${escapeHtml(brand.shopEmail)}</li>` : '') +
+            `<li><strong>Ưu đãi giao hàng:</strong> Freeship Pasay &amp; Makati cho đơn từ 2.700P</li>` +
+            `</ul></section>` +
+            entityServicesHtml +
+            entityChannelsHtml +
+            entityFaqHtml +
+            `<p><a href="${escapeHtml(`${url.origin}/vi`)}">Thực đơn ${escapeHtml(totalLabel)} món</a> | <a href="${escapeHtml(`${url.origin}/blog`)}">Blog</a> | <a href="${escapeHtml(`${url.origin}/bang-tin`)}">Bảng tin</a> | <a href="${escapeHtml(`${url.origin}${isContact ? '/gioi-thieu' : '/lien-he'}`)}">${isContact ? 'Giới thiệu' : 'Liên hệ'}</a></p>` +
             `</main></noscript>`
 
-          return rewritePageHtml(assetRes, brand, url.origin, {
-            lang: 'vi',
-            ogLocale: 'vi_VN',
-            title: pageTitle,
-            description: pageDesc,
-            canonical: pageCanonical,
-            ogType: 'website',
-            jsonLd: entityJsonLd,
-            noscriptHtml: entityNoscript,
-          })
+          return finalizeHtmlResponse(
+            request,
+            rewritePageHtml(assetRes, brand, url.origin, {
+              lang: 'vi',
+              ogLocale: 'vi_VN',
+              title: pageTitle,
+              description: pageDesc,
+              canonical: pageCanonical,
+              ogType: 'website',
+              jsonLd: entityJsonLd,
+              noscriptHtml: entityNoscript,
+            }),
+          )
         }
 
-        // Welcome Landing Page (/welcome) dedicated SSR SEO (avoid duplicate Title/Meta with homepage)
+        // Welcome Landing Page (/welcome) dedicated SSR SEO (distinct title from /gioi-thieu & homepage)
         if (pathname === '/welcome') {
-          const brand = await getLiveBrandConfig(env)
+          const [brand, catalog] = await Promise.all([
+            getLiveBrandConfig(env),
+            getLiveCatalogData(env),
+          ])
+          const totalLabel = catalog.items.length > 0 ? `${catalog.items.length}+` : '320+'
           const welcomeTitle = fitSeoTitle(
             [
-              `Giới Thiệu ${brand.siteName} - Ẩm Thực Việt 24/24 Manila`,
-              `Giới Thiệu ${brand.siteName} - Ẩm Thực Việt Manila`,
+              `${brand.siteName} Manila — Đặt Món Việt 24/24 & Đi Chợ Hộ`,
+              `${brand.siteName} Manila — Đặt Món Việt 24/24`,
             ],
-            `Giới Thiệu ${brand.siteName}`,
+            `${brand.siteName} Manila`,
             '',
             60,
           )
-          const welcomeDesc = `Khám phá ${brand.siteName} tại Manila, Philippines: thực đơn 260+ món Việt, cơm văn phòng, lẩu, món nhậu & đi chợ hộ giao nhanh 24/24, freeship từ 2700P.`
+          const welcomeDesc = `Đặt món Việt 24/24 tại Manila, Pasay, Makati với ${brand.siteName}: thực đơn ${totalLabel} món cơm văn phòng, lẩu, món nhậu & đi chợ hộ tươi sống, freeship từ 2.700P.`
           const welcomeCanonical = `${url.origin}/welcome`
           const welcomeJsonLd = {
             '@context': 'https://schema.org',
@@ -1416,7 +1551,7 @@ export default {
                   {
                     '@type': 'ListItem',
                     position: 2,
-                    name: 'Giới thiệu',
+                    name: 'Chào mừng',
                     item: welcomeCanonical,
                   },
                 ],
@@ -1427,18 +1562,21 @@ export default {
             `<noscript id="sa-ssr-welcome"><main>` +
             `<h1>${escapeHtml(brand.siteName)} — Cơm Văn Phòng · Món Nhậu · Tạp Hóa · Đi Chợ Hộ</h1>` +
             `<p>${escapeHtml(welcomeDesc)}</p>` +
-            `<p><a href="${escapeHtml(`${url.origin}/vi`)}">Xem thực đơn &amp; đặt món 24/24</a> | <a href="${escapeHtml(`${url.origin}/blog`)}">Blog ẩm thực</a></p>` +
+            `<p><a href="${escapeHtml(`${url.origin}/vi`)}">Xem thực đơn ${escapeHtml(totalLabel)} món &amp; đặt món 24/24</a> | <a href="${escapeHtml(`${url.origin}/gioi-thieu`)}">Giới thiệu</a> | <a href="${escapeHtml(`${url.origin}/lien-he`)}">Liên hệ</a> | <a href="${escapeHtml(`${url.origin}/blog`)}">Blog ẩm thực</a></p>` +
             `</main></noscript>`
-          return rewritePageHtml(assetRes, brand, url.origin, {
-            lang: 'vi',
-            ogLocale: 'vi_VN',
-            title: welcomeTitle,
-            description: welcomeDesc,
-            canonical: welcomeCanonical,
-            ogType: 'website',
-            jsonLd: welcomeJsonLd,
-            noscriptHtml: welcomeNoscript,
-          })
+          return finalizeHtmlResponse(
+            request,
+            rewritePageHtml(assetRes, brand, url.origin, {
+              lang: 'vi',
+              ogLocale: 'vi_VN',
+              title: welcomeTitle,
+              description: welcomeDesc,
+              canonical: welcomeCanonical,
+              ogType: 'website',
+              jsonLd: welcomeJsonLd,
+              noscriptHtml: welcomeNoscript,
+            }),
+          )
         }
 
         // NewsFeed (/bang-tin & /bang-tin/:postId) SSR OpenGraph + JSON-LD + Noscript SEO
@@ -1500,17 +1638,24 @@ export default {
                 (firstImg ? `<img src="${escapeHtml(firstImg)}" alt="${escapeHtml(ogTitle)}" />` : '') +
                 `<p>${escapeHtml(snippet || ogDesc)}</p>` +
                 `</article></noscript>`
-              return rewritePageHtml(assetRes, brand, url.origin, {
-                lang: 'vi',
-                ogLocale: 'vi_VN',
-                title: ogTitle,
-                description: ogDesc,
-                canonical: feedCanonical,
-                ogType: 'article',
-                image: firstImg ? toShareImageAssetUrl(firstImg) : '',
-                jsonLd: feedPostJsonLd,
-                noscriptHtml: feedPostNoscript,
-              })
+              return finalizeHtmlResponse(
+                request,
+                rewritePageHtml(assetRes, brand, url.origin, {
+                  lang: 'vi',
+                  ogLocale: 'vi_VN',
+                  title: ogTitle,
+                  description: ogDesc,
+                  canonical: feedCanonical,
+                  ogType: 'article',
+                  articlePublishedTime: new Date(feedItem.Created_at || Date.now()).toISOString(),
+                  articleModifiedTime: new Date(
+                    feedItem.Updated_at || feedItem.Created_at || Date.now(),
+                  ).toISOString(),
+                  image: firstImg ? toShareImageAssetUrl(firstImg) : '',
+                  jsonLd: feedPostJsonLd,
+                  noscriptHtml: feedPostNoscript,
+                }),
+              )
             }
           }
 
@@ -1655,17 +1800,28 @@ export default {
             const postKeywords =
               [post.Focus_Keyword, ...post.tagsList].filter(Boolean).join(', ') || brand.seoKeywords
             const postCanonical = post.Canonical_URL || `${url.origin}/blog/${post.Slug}`
-            return rewritePageHtml(assetRes, brand, url.origin, {
-              title: postTitle,
-              description: postDesc,
-              keywords: postKeywords,
-              robots: toRobotsMetaContent(post.Robots),
-              canonical: postCanonical,
-              ogType: 'article',
-              image: post.Featured_Image ? toShareImageAssetUrl(post.Featured_Image) : '',
-              jsonLd: buildBlogJsonLd(post, brand, url.origin),
-              noscriptHtml: buildNoscriptBlogPostHtml(post, brand, url.origin),
-            })
+            const publishedIso = new Date(
+              post.Published_at || post.Created_at || Date.now(),
+            ).toISOString()
+            const modifiedIso = new Date(
+              post.Updated_at || post.Published_at || post.Created_at || Date.now(),
+            ).toISOString()
+            return finalizeHtmlResponse(
+              request,
+              rewritePageHtml(assetRes, brand, url.origin, {
+                title: postTitle,
+                description: postDesc,
+                keywords: postKeywords,
+                robots: toRobotsMetaContent(post.Robots),
+                canonical: postCanonical,
+                ogType: 'article',
+                articlePublishedTime: publishedIso,
+                articleModifiedTime: modifiedIso,
+                image: post.Featured_Image ? toShareImageAssetUrl(post.Featured_Image) : '',
+                jsonLd: buildBlogJsonLd(post, brand, url.origin),
+                noscriptHtml: buildNoscriptBlogPostHtml(post, brand, url.origin),
+              }),
+            )
           }
 
           // Unknown blog slug -> soft-404 protection (HTTP 404 + noindex) while letting Vue render friendly 404 UI
@@ -1861,16 +2017,40 @@ export default {
           return rewritePageHtml(assetRes, brand, url.origin, homeSeo)
         }
 
-        // Default Storefront HTML Rewrite (e.g. /welcome)
+        // Unknown top-level HTML paths -> true HTTP 404 + noindex (eliminates Soft 404 while Vue gracefully recovers for users)
         const brand = await getLiveBrandConfig(env)
-        const storefrontCanonical = pathname === '/' ? `${url.origin}/` : `${url.origin}${pathname}`
-        return rewritePageHtml(assetRes, brand, url.origin, {
-          canonical: storefrontCanonical,
+        const notFoundRes = new Response(assetRes.body, {
+          status: 404,
+          headers: assetRes.headers,
         })
+        return finalizeHtmlResponse(
+          request,
+          rewritePageHtml(notFoundRes, brand, url.origin, {
+            lang: 'vi',
+            title: `Không tìm thấy trang - ${brand.siteName}`,
+            description: `Trang bạn tìm không tồn tại trên ${brand.siteName}.`,
+            robots: 'noindex, nofollow',
+            canonical: `${url.origin}/vi`,
+            ogType: 'website',
+          }),
+        )
       }
-      return assetRes
+      return new Response('Method Not Allowed', { status: 405 })
     }
 
-    return new Response('Not Found', { status: 404 })
+  return new Response('Not Found', { status: 404 })
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const res = await handleRequest(request, env, ctx)
+    if (request.method === 'HEAD' && res?.body) {
+      return new Response(null, {
+        status: res.status,
+        statusText: res.statusText,
+        headers: res.headers,
+      })
+    }
+    return res
   },
 }

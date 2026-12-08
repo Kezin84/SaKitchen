@@ -169,9 +169,12 @@ function applySeoHead(currentPost) {
   setMeta('meta[name="description"]', 'content', desc)
   setMeta('meta[name="robots"]', 'content', toRobotsMetaContent(currentPost.Robots))
   setMeta('link[rel="canonical"]', 'href', canonicalUrl)
+  setMeta('meta[property="og:type"]', 'content', 'article')
   setMeta('meta[property="og:title"]', 'content', title)
   setMeta('meta[property="og:description"]', 'content', desc)
   setMeta('meta[property="og:url"]', 'content', canonicalUrl)
+  setMeta('meta[name="twitter:title"]', 'content', title)
+  setMeta('meta[name="twitter:description"]', 'content', desc)
   if (currentPost.Featured_Image) {
     setMeta('meta[property="og:image"]', 'content', currentPost.Featured_Image)
     setMeta('meta[name="twitter:image"]', 'content', currentPost.Featured_Image)
@@ -556,7 +559,9 @@ function formatDate(ts) {
               <i class="ri-restaurant-2-line"></i>
               <span>Món ngon liên quan từ thực đơn {{ brand.siteName }}</span>
             </h2>
-            <RouterLink to="/vi" class="ads-all-link">Xem đủ 260+ món →</RouterLink>
+            <RouterLink to="/vi" class="ads-all-link">
+              Xem đủ {{ menuDishes.length >= 100 ? `${Math.floor(menuDishes.length / 10) * 10}+` : '320+' }} món →
+            </RouterLink>
           </div>
           <div class="ads-grid">
             <RouterLink

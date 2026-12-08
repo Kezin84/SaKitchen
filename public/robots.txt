@@ -1,5 +1,6 @@
-# SA KITCHEN (https://sakitchen.shop) — SEO & GEO Crawling Rules
+# SA KITCHEN (https://sakitchen.shop) — SEO, GEO & AEO Crawling Rules
 # Explicitly welcome Search Engines and AI Search / Retrieval Crawlers
+# AI Knowledge Bases: https://sakitchen.shop/llms.txt & https://sakitchen.shop/llms-full.txt
 
 User-agent: OAI-SearchBot
 Allow: /
@@ -8,6 +9,13 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: ChatGPT-User
 Allow: /
@@ -16,6 +24,13 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: GPTBot
 Allow: /
@@ -24,6 +39,13 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: PerplexityBot
 Allow: /
@@ -32,6 +54,13 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: Perplexity-User
 Allow: /
@@ -40,6 +69,13 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: ClaudeBot
 Allow: /
@@ -48,6 +84,13 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: Claude-SearchBot
 Allow: /
@@ -56,6 +99,13 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: anthropic-ai
 Allow: /
@@ -64,6 +114,13 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: Google-Extended
 Allow: /
@@ -72,6 +129,13 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: Applebot-Extended
 Allow: /
@@ -80,6 +144,43 @@ Disallow: /admin/
 Disallow: /login
 Disallow: /crm
 Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: Meta-ExternalAgent
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /crm
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: Amazonbot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /crm
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /*?ncc=*
+Disallow: /*&ncc=*
+Disallow: /*?tgWebApp*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 User-agent: *
 Allow: /

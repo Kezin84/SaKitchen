@@ -908,6 +908,7 @@ export function buildBlogJsonLd(rawPost = {}, brand = {}, origin = 'https://saki
     ? {
         '@type': 'Person',
         name: post.Author || siteName,
+        url: `${cleanOrigin}/gioi-thieu`,
         ...(post.Author_Role ? { jobTitle: post.Author_Role } : {}),
         ...(post.Author_Bio ? { description: post.Author_Bio } : {}),
         ...(post.Author_Avatar ? { image: post.Author_Avatar } : {}),
@@ -920,8 +921,9 @@ export function buildBlogJsonLd(rawPost = {}, brand = {}, origin = 'https://saki
       }
     : {
         '@type': 'Organization',
+        '@id': `${cleanOrigin}/#restaurant`,
         name: post.Author || siteName,
-        url: `${cleanOrigin}/`,
+        url: `${cleanOrigin}/gioi-thieu`,
       }
 
   const graph = [
@@ -939,6 +941,10 @@ export function buildBlogJsonLd(rawPost = {}, brand = {}, origin = 'https://saki
       dateModified: modifiedIso,
       inLanguage: 'vi',
       wordCount: countWords(post.Content_HTML),
+      speakable: {
+        '@type': 'SpeakableSpecification',
+        cssSelector: ['.art-h1', '.art-prose > p:first-of-type'],
+      },
       ...(post.Category_Name ? { articleSection: post.Category_Name } : {}),
       ...(post.tagsList.length ? { keywords: post.tagsList.join(', ') } : {}),
       ...(post.referencesList.filter((r) => r.url).length

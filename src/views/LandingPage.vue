@@ -19,10 +19,22 @@
         </div>
         
         <div class="social-circle-row stagger-2">
-          <a href="/vi" @click.prevent="goToMenu" aria-label="SA KITCHEN Facebook" class="social-circle-btn facebook" style="cursor: pointer;">
+          <a
+            href="https://www.facebook.com/sakitchen7777/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="SA KITCHEN Facebook"
+            class="social-circle-btn facebook"
+          >
             <i class="ri-facebook-fill"></i>
           </a>
-          <a href="/vi" @click.prevent="goToMenu" aria-label="SA KITCHEN Telegram" class="social-circle-btn telegram" style="cursor: pointer;">
+          <a
+            href="https://t.me/sakitchen7777"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="SA KITCHEN Telegram"
+            class="social-circle-btn telegram"
+          >
             <i class="ri-telegram-fill"></i>
           </a>
         </div>
@@ -94,24 +106,6 @@
         <p class="copyright stagger-8">© 2026 SA KITCHEN · Manila, Philippines</p>
       </div>
     </div>
-
-    <!-- Live Toast (Chỉ hiện trên PC) -->
-    <div class="toast-container">
-      <transition-group name="slide-toast">
-        <div v-for="toast in activeToasts" :key="toast.id" class="live-toast" @click="goToMenu">
-          <div class="toast-avatar">
-            <i class="ri-check-line"></i>
-          </div>
-          <div class="toast-content">
-            <p class="toast-title">{{ toast.phone }} <span>vừa đặt món thành công.</span></p>
-            <p class="toast-desc">Cách đây vài giây</p>
-          </div>
-          <div class="toast-close" @click.stop="removeToast(toast.id)">
-            <i class="ri-close-line"></i>
-          </div>
-        </div>
-      </transition-group>
-    </div>
   </div>
 </template>
 
@@ -155,41 +149,10 @@ function getCardClass(i) {
   return 'hidden'
 }
 
-// Logic cho Toast đặt món (Social Proof) - Chế độ "Bão Đơn"
-const activeToasts = ref([])
-let toastIdCounter = 0
-let toastTimer = null
-
-function triggerFakeOrderBurst() {
-  const numOrders = Math.floor(Math.random() * 3) + 2 // Random từ 2 tới 4 (trung bình 3 khách)
-  
-  for (let i = 0; i < numOrders; i++) {
-    setTimeout(() => {
-      const prefixes = ['09', '08', '03', '07', '05']
-      const pIdx = Math.floor(Math.random() * prefixes.length)
-      const p1 = Math.floor(10 + Math.random() * 89)
-      const p2 = Math.floor(10 + Math.random() * 89)
-      const phone = `${prefixes[pIdx]}${p1}${p2}******`
-      
-      const id = toastIdCounter++
-      activeToasts.value.unshift({ id, phone }) // push lên đầu
-      
-      // Tự động xóa order khỏi mảng sau ngẫu nhiên 5-8 giây
-      setTimeout(() => {
-        removeToast(id)
-      }, 5000 + (Math.random() * 3000))
-    }, i * (Math.random() * 400 + 300)) // Cách nhau ngẫu nhiên từ 300-700ms
-  }
-}
-
-function removeToast(id) {
-  activeToasts.value = activeToasts.value.filter(t => t.id !== id)
-}
-
 onMounted(() => {
-  const welcomeTitle = 'Giới Thiệu SA KITCHEN - Ẩm Thực Việt 24/24 Tại Manila'
+  const welcomeTitle = 'SA KITCHEN Manila — Đặt Món Việt 24/24 & Đi Chợ Hộ'
   const welcomeDesc =
-    'Khám phá SA KITCHEN tại Manila, Philippines: thực đơn 260+ món Việt, cơm văn phòng, lẩu, món nhậu, tạp hóa & đi chợ hộ, giao nhanh 24/24, freeship 2700P.'
+    'Đặt món Việt 24/24 tại Manila, Pasay, Makati với SA KITCHEN: thực đơn 320+ món cơm văn phòng, lẩu, món nhậu, tạp hóa & đi chợ hộ tươi sống, freeship từ 2.700P.'
   const welcomeCanonical = `${window.location.origin}/welcome`
   document.documentElement.lang = 'vi'
   document.title = welcomeTitle
@@ -209,19 +172,10 @@ onMounted(() => {
   setMeta('meta[property="og:url"]', 'content', welcomeCanonical)
   setMeta('meta[property="og:type"]', 'content', 'website')
   startAutoSlide()
-  
-  // Khởi chạy vòng lặp tạo "bão đơn hàng" ảo mỗi 15 giây
-  toastTimer = setInterval(() => {
-    triggerFakeOrderBurst()
-  }, 15000)
-  
-  // Đặc biệt: Phun bão đơn ngay khi KH vừa vào web (sau 2 giây)
-  setTimeout(() => triggerFakeOrderBurst(), 2000)
 })
 
 onUnmounted(() => {
   if (timer) clearInterval(timer)
-  if (toastTimer) clearInterval(toastTimer)
 })
 
 function sparkleStyle(n) {
@@ -246,14 +200,12 @@ function goToMenu() {
 </script>
 
 <style scoped>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
-
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 .landing-page {
   width: 100vw;
   height: 100vh;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: 'Be Vietnam Pro', system-ui, sans-serif;
   background-image: url('/bg-landing.webp');
   background-size: 100% 100%;
   background-position: center;
@@ -713,7 +665,7 @@ function goToMenu() {
   width: 100%;
   max-width: 420px;
   padding: 18px 0;
-  font-family: 'Inter', sans-serif;
+  font-family: 'Be Vietnam Pro', sans-serif;
   font-size: 20px;
   font-weight: 900;
   letter-spacing: 2px;

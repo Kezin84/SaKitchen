@@ -105,6 +105,14 @@ export function toShareImageAssetUrl(rawUrl) {
   return toCloudinaryTransform(url, 'c_fill,g_auto,w_1200,h_630,f_jpg,q_auto:good')
 }
 
+function normalizeSeoCopySpelling(raw = '') {
+  return String(raw || '')
+    .trim()
+    .replace(/\bPHILLIPINES\b/g, 'PHILIPPINES')
+    .replace(/\bPhillipines\b/g, 'Philippines')
+    .replace(/\bphillipines\b/gi, 'Philippines')
+}
+
 export function resolveBrandAssets(logoRow = null, fallbackName = 'SA KITCHEN') {
   const row = logoRow && typeof logoRow === 'object' ? logoRow : {}
   const name = String(row.Name || row.Ten_shop || fallbackName).trim() || fallbackName
@@ -116,19 +124,19 @@ export function resolveBrandAssets(logoRow = null, fallbackName = 'SA KITCHEN') 
   const updatedAt = Number(row.Updated_at || 0) || 0
 
   const seoTitle =
-    String(row.SEO_Title || '').trim() ||
+    normalizeSeoCopySpelling(row.SEO_Title) ||
     (name === 'SA KITCHEN'
       ? DEFAULT_SEO_CONFIG.seoTitle
       : `${name} - Ẩm Thực Việt Tại Philippines`)
   const seoDescription =
-    String(row.SEO_Description || '').trim() || DEFAULT_SEO_CONFIG.seoDescription
-  const seoH1 = String(row.SEO_H1 || '').trim() || DEFAULT_SEO_CONFIG.seoH1
+    normalizeSeoCopySpelling(row.SEO_Description) || DEFAULT_SEO_CONFIG.seoDescription
+  const seoH1 = normalizeSeoCopySpelling(row.SEO_H1) || DEFAULT_SEO_CONFIG.seoH1
   const seoIntro =
     row.SEO_Intro !== undefined && row.SEO_Intro !== null
-      ? String(row.SEO_Intro).trim()
+      ? normalizeSeoCopySpelling(row.SEO_Intro)
       : DEFAULT_SEO_CONFIG.seoIntro
   const seoKeywords =
-    String(row.SEO_Keywords || '').trim() || DEFAULT_SEO_CONFIG.seoKeywords
+    normalizeSeoCopySpelling(row.SEO_Keywords) || DEFAULT_SEO_CONFIG.seoKeywords
   const shopAddress =
     row.Shop_Address !== undefined && row.Shop_Address !== null
       ? String(row.Shop_Address).trim()
@@ -199,23 +207,15 @@ export function buildSeoJsonLdGraph(brand, origin = 'https://sakitchen.shop') {
         '@id': `${cleanOrigin}/#website`,
         url: `${cleanOrigin}/`,
         name: siteName,
-        alternateName: 'sakitchen.shop',
+        alternateName: ['SA Bếp', 'sakitchen.shop'],
         description: brand?.seoDescription || DEFAULT_SEO_CONFIG.seoDescription,
-        inLanguage: 'vi',
-        potentialAction: {
-          '@type': 'SearchAction',
-          target: {
-            '@type': 'EntryPoint',
-            urlTemplate: `${cleanOrigin}/blog?q={search_term_string}`,
-          },
-          'query-input': 'required name=search_term_string',
-        },
+        inLanguage: ['vi', 'en', 'zh-CN', 'fil', 'ko'],
       },
       {
         '@type': 'Restaurant',
         '@id': `${cleanOrigin}/#restaurant`,
-        name: brand?.seoTitle || DEFAULT_SEO_CONFIG.seoTitle,
-        alternateName: [siteName, 'SA Bếp'],
+        name: siteName,
+        alternateName: ['SA Bếp', `${siteName} Manila`, 'SA KITCHEN - Ẩm Thực Việt Tại Philippines'],
         url: `${cleanOrigin}/`,
         logo: `${cleanOrigin}/favicon-192.png${verSuffix}`,
         image: `${cleanOrigin}/og-share.jpg${verSuffix}`,
@@ -237,6 +237,10 @@ export function buildSeoJsonLdGraph(brand, origin = 'https://sakitchen.shop') {
         ...(brand?.mapUrl ? { hasMap: brand.mapUrl } : {}),
         servesCuisine: 'Vietnamese',
         priceRange: '$$',
+        currenciesAccepted: 'PHP',
+        paymentAccepted: 'Cash, Bank Transfer, GCash, USDT',
+        acceptsReservations: false,
+        menu: `${cleanOrigin}/vi`,
         openingHours: 'Mo-Su 00:00-24:00',
         openingHoursSpecification: [
           {
@@ -254,6 +258,18 @@ export function buildSeoJsonLdGraph(brand, origin = 'https://sakitchen.shop') {
             closes: '23:59',
           },
         ],
+        potentialAction: {
+          '@type': 'OrderAction',
+          target: {
+            '@type': 'EntryPoint',
+            urlTemplate: `${cleanOrigin}/vi`,
+            actionPlatform: [
+              'https://schema.org/DesktopWebPlatform',
+              'https://schema.org/MobileWebPlatform',
+            ],
+          },
+          deliveryMethod: ['http://purl.org/goodrelations/v1#DeliveryModeOwnFleet'],
+        },
         areaServed: ['Metro Manila', 'Pasay', 'Makati', 'Malate', 'BGC', 'Parañaque', 'Philippines'],
         sameAs: sameAsList,
       },

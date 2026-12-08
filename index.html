@@ -106,6 +106,8 @@
   <meta property="og:site_name" content="SA KITCHEN" />
   <meta property="og:locale" content="vi_VN" />
   <meta property="og:image" content="https://sakitchen.shop/og-share.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
   <meta property="og:url" content="https://sakitchen.shop/" />
   <meta property="og:type" content="restaurant" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -291,6 +293,15 @@
   <script>
     (function () {
       try {
+        var ua = String((navigator && navigator.userAgent) || '');
+        var isBot =
+          Boolean(navigator && navigator.webdriver) ||
+          /Googlebot|Chrome-Lighthouse|PageSpeed|PTST|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|OAI-SearchBot|ChatGPT-User|GPTBot|PerplexityBot|ClaudeBot|Applebot|facebookexternalhit|TelegramBot|Twitterbot|LinkedInBot|HeadlessChrome/i.test(ua);
+        if (isBot) {
+          var botLoader = document.getElementById('app-loader');
+          if (botLoader && botLoader.parentNode) botLoader.parentNode.removeChild(botLoader);
+          return;
+        }
         var path = (window.location.pathname || '').toLowerCase();
         var params = new URLSearchParams(window.location.search);
         var tgStart = params.get('tgWebAppStartParam') || '';

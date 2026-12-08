@@ -63,7 +63,18 @@ export function extractTocAndInjectHeadingIds(html = '', { maxLevel = 3 } = {}) 
 
   return { htmlWithIds, tocItems }
 }
+
+// Tự bọc <table> trong container cuộn ngang để không vỡ layout Mobile-First
+export function wrapResponsiveTables(html = '') {
+  return String(html || '').replace(
+    /<table\b([\s\S]*?)<\/table>/gi,
+    (tableHtml) => `<div class="blog-table-scroll">${tableHtml}</div>`,
+  )
+}
 ```
+
+### Helper Client-Side Head SEO cho SPA (`headSeo.ts` — gọi khi chuyển trang)
+Mỗi trang Vue/React nên dùng chung 1 hàm `applyPageSeo({ title, description, canonical, robots, ogType, ogImage, jsonLd })` cập nhật đồng bộ `<title>`, `<meta name="description">`, `og:*`, `twitter:*`, `<link rel="canonical">` và `<script id="app-seo-jsonld" type="application/ld+json">` thay vì lặp `document.querySelector` rời rạc trong từng component.
 
 ---
 
@@ -88,9 +99,14 @@ export function buildBlogJsonLd(post, siteConfig) {
     datePublished: publishedIso,
     dateModified: modifiedIso,
     inLanguage: siteConfig.lang || 'vi-VN',
+    speakable: {
+      '@type': 'SpeakableSpecification',
+      cssSelector: ['.art-h1', '.art-prose > p:first-of-type'],
+    },
     author: {
       '@type': 'Person',
       name: post.Author || siteConfig.brandName,
+      url: `${origin}/gioi-thieu`,
       ...(post.Author_Role ? { jobTitle: post.Author_Role } : {}),
       ...(post.Author_Bio ? { description: post.Author_Bio } : {}),
     },
@@ -153,32 +169,152 @@ export function buildBlogJsonLd(post, siteConfig) {
 
 ## 3. Mẫu `robots.txt` Chuẩn SEO + AI Search (GEO)
 
+> [!WARNING]
+> **Bẫy `robots.txt` cực hay gặp:** Theo chuẩn RFC 9309, khi một bot khớp block riêng (VD `User-agent: OAI-SearchBot`), bot đó sẽ **BỎ QUA hoàn toàn** block `User-agent: *`! Vì vậy **BẮT BUỘC lặp lại đầy đủ** các dòng `Disallow` vùng admin và tham số query (`/*?order=*`, `/blog?q=*`, `/blog?cat=*`...) trong **từng block AI Bot** thay vì chỉ viết ở `User-agent: *`.
+
 ```txt
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: Perplexity-User
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: Claude-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: anthropic-ai
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: Applebot-Extended
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: Meta-ExternalAgent
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
+User-agent: Amazonbot
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /login
+Disallow: /api/
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
+
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /admin/
 Disallow: /login
 Disallow: /api/
-
-# Explicit allow for AI Search & Citation Crawlers (GEO)
-User-agent: OAI-SearchBot
-Allow: /
-User-agent: ChatGPT-User
-Allow: /
-User-agent: GPTBot
-Allow: /
-User-agent: PerplexityBot
-Allow: /
-User-agent: Perplexity-User
-Allow: /
-User-agent: ClaudeBot
-Allow: /
-User-agent: Claude-SearchBot
-Allow: /
-User-agent: Google-Extended
-Allow: /
-User-agent: Applebot-Extended
-Allow: /
+Disallow: /*?order=*
+Disallow: /*&order=*
+Disallow: /blog?q=*
+Disallow: /blog?cat=*
 
 Sitemap: https://{{DOMAIN}}/sitemap_index.xml
 ```
@@ -193,13 +329,20 @@ Sitemap: https://{{DOMAIN}}/sitemap_index.xml
   - `https://{{DOMAIN}}/post-sitemap.xml` (`/blog/:slug`, kèm `<lastmod>` và `<image:image>`)
 - Header chuẩn: `Content-Type: application/xml; charset=utf-8` và chỉ đưa các bài có `Status === "published"` và `Robots` không chứa `noindex`.
 
+### 4.1. Dynamic `/robots.txt` & Chống rò rỉ Domain Staging (`*.workers.dev`, `*.pages.dev`, `*.vercel.app`)
+- Nên sinh `/robots.txt` **động từ Worker** theo `origin` chính thức (`Sitemap: ${origin}/sitemap_index.xml`) để không bao giờ dính cứng URL staging `*.workers.dev`.
+- **Bắt buộc bảo vệ Staging Host:** Khi website đã gắn Custom Domain, thêm kiểm tra ở đầu Worker: nếu `url.hostname` là `*.workers.dev`, `*.pages.dev`, hoặc `*.vercel.app` → trả HTTP Header **`X-Robots-Tag: noindex, nofollow`** (hoặc `301` redirect sang Custom Domain) để Google không bao giờ index trùng 2 bản.
+
 ---
 
 ## 5. Mẫu `/llms.txt` & Thẻ Khám phá trong `index.html`
 
-Thêm dòng sau trong `<head>` của `index.html`:
+Thêm dòng sau trong `<head>` của `index.html` (**bắt buộc dùng URL tuyệt đối `https://...`** và luôn kèm `og:site_name` + `og:image:width`/`height`):
 ```html
 <link rel="alternate" type="text/plain" href="https://{{DOMAIN}}/llms.txt" title="LLMs.txt" />
+<meta property="og:site_name" content="{{BRAND_NAME}}" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
 ```
 
 Nội dung chuẩn của `/llms.txt` (`Content-Type: text/markdown; charset=utf-8`):
@@ -228,25 +371,55 @@ Nội dung chuẩn của `/llms.txt` (`Content-Type: text/markdown; charset=utf-
 
 ---
 
-## 6. Mẫu Edge SSR (`HTMLRewriter` trên Cloudflare Worker) cho SPA Landing Page
+## 6. Mẫu Edge SSR (`HTMLRewriter` trên Cloudflare Worker) & 4 Bẫy Production Phải Tránh
 
 Khi chạy Hướng 2 (SPA + Edge Worker), thay vì bọc nội dung trong `<noscript>`, bơm thẳng HTML ngữ nghĩa sạch vào `<div id="app">`:
 
 ```js
 const ssrHtml = `<div class="seo-ssr-shell"><article><h1>${escapeHtml(post.Title)}</h1>${articleBodyHtml}</article></div>`
+// QUAN TRỌNG: Escape '<' thành '\u003c' và BẮT BUỘC truyền { html: true } khi ghi vào <script type="application/ld+json">
+// Nếu bỏ { html: true }, HTMLRewriter sẽ escape '&' thành '&amp;' làm hỏng URL ảnh & text trong JSON-LD!
+const safeJsonLd = JSON.stringify(jsonLd).replace(/</g, '\\u003c')
 
 return new HTMLRewriter()
   .on('title', { element(el) { el.setInnerContent(post.SEO_Title || post.Title) } })
   .on('meta[name="description"]', { element(el) { el.setAttribute('content', post.SEO_Description || post.Excerpt) } })
   .on('link[rel="canonical"]', { element(el) { el.setAttribute('href', canonicalUrl) } })
-  .on('head', {
+  .on('meta[property="og:type"]', {
     element(el) {
-      el.append(`<script type="application/ld+json">${JSON.stringify(jsonLd)}</script>`, { html: true })
+      el.setAttribute('content', 'article')
+      el.after(
+        `\n  <meta property="article:published_time" content="${publishedIso}" />` +
+        `\n  <meta property="article:modified_time" content="${modifiedIso}" />`,
+        { html: true },
+      )
+    },
+  })
+  .on('script#seo-jsonld', {
+    element(el) {
+      el.setInnerContent(safeJsonLd, { html: true })
     },
   })
   .on('div#app', { element(el) { el.setInnerContent(ssrHtml, { html: true }) } })
   .transform(assetResponse)
 ```
 
-- Khi bot Google / ChatGPT / Perplexity gọi `/blog/:slug` → nhận ngay đầy đủ thẻ `<title>`, `<meta>`, `canonical`, `JSON-LD`, và toàn bộ bài viết + TOC + FAQ + Author Bio + nguồn trích dẫn dạng HTML thật.
+### 6 Bẫy kỹ thuật Cloudflare Workers Static Assets (`wrangler.jsonc`) bắt buộc tránh
+1. **Bẫy `/llms.txt` đóng băng & `/llms-full.txt` trả về HTML:**
+   - Nếu repo có file tĩnh `public/llms.txt` và `wrangler.jsonc` bật `"not_found_handling": "single-page-application"` nhưng **thiếu `"/llms.txt"` và `"/llms-full.txt"` trong `run_worker_first`**, Cloudflare Assets sẽ tự phục vụ `public/llms.txt` cũ và biến `/llms-full.txt` thành `index.html` (`text/html`) trước khi Worker kịp chạy!
+   - **Cách làm đúng:** Đặt `"not_found_handling": "none"`, liệt kê rõ `"/llms.txt"`, `"/llms-full.txt"`, `"/robots.txt"`, `"/admin"`, `"/admin/*"`, `"/login"` trong `run_worker_first`, và trong Worker chủ động gọi `env.ASSETS.fetch(new Request(new URL('/index.html', url.origin)))` cho các route HTML hợp lệ.
+2. **Bẫy Soft 404 (cả Top-level lẫn Dynamic Category / Feed ID) & `/admin` bị `index, follow`:**
+   - Mọi route `/admin*`, `/login` phải được Worker gắn `<meta name="robots" content="noindex, nofollow">` **kèm** HTTP Header `X-Robots-Tag: noindex, nofollow`.
+   - Mọi route động (`/blog/:slug`, `/blog/danh-muc/:cat`, `/bang-tin/:id`, `/san-pham/:slug`) khi **không khớp dữ liệu thật trong DB** phải trả **HTTP `404` + `noindex, nofollow`** — **TUYỆT ĐỐI không tạo object giả từ param URL** (VD `{ Name: catSlug }`) dẫn tới trang rỗng `200 OK`!
+   - Mọi URL lạ cấp 1 (VD `/duong-dan-sai`) phải trả **HTTP `404` thật** + `noindex, nofollow` + `X-Robots-Tag: noindex, nofollow`; file tĩnh thiếu (`.json`, `.png`, `.xml`) phải trả `404 text/plain`.
+3. **Bẫy `HEAD` request thiếu Security Headers:**
+   - Nhiều tool kiểm tra (curl, Uptime, SEO crawler) gửi `HEAD`. Nên xử lý cả `GET` và `HEAD`, rồi ở lớp ngoài cùng strip body (`new Response(null, { status, headers })`) khi `request.method === 'HEAD'` để vẫn giữ đủ `Strict-Transport-Security`, `CSP`, `X-Robots-Tag`.
+4. **Bẫy `FAQPage` lệch SSR HTML:**
+   - Với mọi trang có gắn Schema `FAQPage` (kể cả `/gioi-thieu`, `/lien-he`, `/phi-dich-vu`, `/nganh-hang`, `/bao-hanh`), phần `ssrHtml` bơm vào `<div id="app">` **bắt buộc render đầy đủ danh sách câu hỏi & câu trả lời đó** để tuân thủ chính sách Structured Data của Google và phục vụ AI Crawler không chạy JS.
+5. **Bẫy Staging Domain (`*.workers.dev` / `*.pages.dev`) bị index song song:**
+   - Tự động gắn `X-Robots-Tag: noindex, nofollow` (hoặc `301` về Custom Domain) khi request đi vào subdomain staging trong khi site đã chạy Custom Domain.
+6. **Bẫy không test được Worker ở Node local:**
+   - Khi viết hàm `rewriteHtmlPage`, có thể thêm nhánh fallback `typeof HTMLRewriter === 'undefined'` (hoặc viết script test Node giả lập `HTMLRewriter`) để kiểm thử tự động toàn bộ route trước khi `wrangler deploy`.
+
+- Khi bot Google / ChatGPT / Perplexity gọi `/blog/:slug` → nhận ngay đầy đủ thẻ `<title>`, `<meta>`, `canonical`, `article:published_time`, `JSON-LD` sạch (0 `&amp;`), và toàn bộ bài viết + TOC + FAQ + Author Bio + nguồn trích dẫn dạng HTML thật.
 - Khi người dùng thật mở trình duyệt → SPA mount vào `#app` thay thế `.seo-ssr-shell` tức thì mà không bị giật giao diện.

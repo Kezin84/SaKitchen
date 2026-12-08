@@ -735,6 +735,11 @@ export function buildStorefrontHomeSeo(
       ? buildCatalogCategories(rawItems, displayConfig, activeLang)
       : []
 
+  const visibleCount = Array.isArray(rawItems)
+    ? rawItems.filter((m) => isProductPubliclyVisible(m)).length
+    : 0
+  const dishCountLabel = visibleCount >= 100 ? `${Math.floor(visibleCount / 10) * 10}+` : '320+'
+
   const copyByLang = {
     vi: {
       title: brand?.seoTitle || DEFAULT_SEO_CONFIG.seoTitle,
@@ -753,10 +758,10 @@ export function buildStorefrontHomeSeo(
         '',
         60,
       ),
-      description: `Order 260+ authentic Vietnamese dishes 24/7 in Manila, Pasay & Makati. Office rice meals, noodles, hotpot, BBQ & grocery delivery at ${siteName}.`,
+      description: `Order ${dishCountLabel} authentic Vietnamese dishes 24/7 in Manila, Pasay & Makati. Office rice meals, noodles, hotpot, BBQ & grocery delivery at ${siteName}.`,
       keywords: `${siteName}, Vietnamese food Manila, Vietnamese restaurant Philippines, 24/7 food delivery Manila, Pasay Vietnamese food, Makati Vietnamese food`,
       h1: `${siteName} - Authentic Vietnamese Food Delivered 24/7 in Manila`,
-      intro: `Explore 260+ authentic Vietnamese rice meals, noodles, hotpot, grilled dishes and grocery services delivered fast 24/7 across Manila, Pasay & Makati.`,
+      intro: `Explore ${dishCountLabel} authentic Vietnamese rice meals, noodles, hotpot, grilled dishes and grocery services delivered fast 24/7 across Manila, Pasay & Makati.`,
     },
     'zh-CN': {
       title: fitSeoTitle(
@@ -765,10 +770,10 @@ export function buildStorefrontHomeSeo(
         '',
         60,
       ),
-      description: `${siteName} 马尼拉24小时在线点餐，提供260+道正宗越南美食：工作简餐、河粉、火锅、下酒菜、海鲜及代购服务，Pasay、Makati快速配送。`,
+      description: `${siteName} 马尼拉24小时在线点餐，提供${dishCountLabel}道正宗越南美食：工作简餐、河粉、火锅、下酒菜、海鲜及代购服务，Pasay、Makati快速配送。`,
       keywords: `${siteName}, 马尼拉越南菜, 菲律宾越南美食, 马尼拉24小时外卖, Pasay外卖, Makati外卖`,
       h1: `${siteName} - 马尼拉24小时正宗越南美食外卖`,
-      intro: `260+道正宗越南简餐、粉面、火锅、海鲜与下酒菜，支持5种语言在线点餐与拼单，马尼拉、Pasay、Makati 全天候快速配送。`,
+      intro: `${dishCountLabel}道正宗越南简餐、粉面、火锅、海鲜与下酒菜，支持5种语言在线点餐与拼单，马尼拉、Pasay、Makati 全天候快速配送。`,
     },
     fil: {
       title: fitSeoTitle(
@@ -780,10 +785,10 @@ export function buildStorefrontHomeSeo(
         '',
         60,
       ),
-      description: `Umorder ng 260+ tunay na pagkaing Vietnamese 24/7 sa Manila, Pasay at Makati. Rice meals, noodles, hotpot, pulutan at pabili service sa ${siteName}.`,
+      description: `Umorder ng ${dishCountLabel} tunay na pagkaing Vietnamese 24/7 sa Manila, Pasay at Makati. Rice meals, noodles, hotpot, pulutan at pabili service sa ${siteName}.`,
       keywords: `${siteName}, Vietnamese food Manila, pagkaing Vietnamese Philippines, 24/7 food delivery Manila, Pasay food delivery, Makati food delivery`,
       h1: `${siteName} - Tunay na Pagkaing Vietnamese 24/7 sa Manila`,
-      intro: `Mahigit 260+ masasarap na lutong Vietnamese tulad ng rice meals, noodles, hotpot at pulutan — mabilis na 24/7 delivery sa Manila, Pasay at Makati.`,
+      intro: `Mahigit ${dishCountLabel} masasarap na lutong Vietnamese tulad ng rice meals, noodles, hotpot at pulutan — mabilis na 24/7 delivery sa Manila, Pasay at Makati.`,
     },
     ko: {
       title: fitSeoTitle(
@@ -792,10 +797,10 @@ export function buildStorefrontHomeSeo(
         '',
         60,
       ),
-      description: `마닐라·파사이·마카티 24시간 베트남 음식 온라인 주문! 덮밥, 쌀국수, 훠궈, 안주, 해산물 등 260+ 메뉴를 ${siteName}에서 빠르게 배달받으세요.`,
+      description: `마닐라·파사이·마카티 24시간 베트남 음식 온라인 주문! 덮밥, 쌀국수, 훠궈, 안주, 해산물 등 ${dishCountLabel} 메뉴를 ${siteName}에서 빠르게 배달받으세요.`,
       keywords: `${siteName}, 마닐라 베트남 음식, 필리핀 베트남 맛집, 마닐라 24시간 배달, 파사이 배달, 마카티 배달`,
       h1: `${siteName} - 마닐라 24시간 정통 베트남 음식 배달`,
-      intro: `덮밥, 쌀국수, 훠궈, 해산물, 안주까지 260여 가지 정통 베트남 요리를 마닐라·파사이·마카티 전 지역 24시간 빠르게 배달합니다.`,
+      intro: `덮밥, 쌀국수, 훠궈, 해산물, 안주까지 ${dishCountLabel} 정통 베트남 요리를 마닐라·파사이·마카티 전 지역 24시간 빠르게 배달합니다.`,
     },
   }
 
@@ -1408,13 +1413,26 @@ export function buildNoscriptStorefrontHomeHtml(
   const langNavHtml = CATALOG_LANGS.map(
     (l) => `<a href="${escapeHtml(`${cleanOrigin}/${l}`)}">${escapeHtml(l)}</a>`,
   ).join(' | ')
+  const siteName = brand?.siteName || brand?.name || 'SA KITCHEN'
+  const dishCountLabel =
+    visibleItems.length >= 100 ? `${Math.floor(visibleItems.length / 10) * 10}+` : '320+'
+  const aeoSummaryHtml =
+    activeLang === 'vi'
+      ? `<section><h2>Thông tin nhanh &amp; Câu hỏi thường gặp về ${escapeHtml(siteName)}</h2>` +
+        `<article><h3>${escapeHtml(siteName)} phục vụ ở đâu và mấy giờ?</h3><p>${escapeHtml(siteName)} (SA Bếp) mở cửa 24/24 tất cả các ngày trong tuần tại Metro Manila (Pasay, Makati, Malate, BGC, Parañaque) với ${escapeHtml(dishCountLabel)} món Việt công khai giá Peso. Freeship Pasay &amp; Makati cho đơn từ 2.700P; dịch vụ đi chợ hộ tươi sống chốt đơn trước 23:00 mỗi đêm.</p></article>` +
+        `<article><h3>Đặt món &amp; xác minh kênh chính chủ thế nào?</h3><p>Đặt trực tuyến 5 ngôn ngữ (hỗ trợ Đặt đơn nhóm tách bill &amp; Thêm món ngoài menu) tại ${escapeHtml(cleanOrigin)}, Telegram <a href="https://t.me/sakitchen7777">@sakitchen7777</a>, hoặc xem trang <a href="${escapeHtml(`${cleanOrigin}/gioi-thieu`)}">Giới thiệu</a> và <a href="${escapeHtml(`${cleanOrigin}/lien-he`)}">Liên hệ chính chủ</a>.</p></article>` +
+        `</section>`
+      : `<section><h2>Quick Facts about ${escapeHtml(siteName)}</h2>` +
+        `<p>${escapeHtml(siteName)} is a 24/7 Vietnamese kitchen &amp; food delivery service in Metro Manila, Philippines (Pasay, Makati, Malate, BGC, Parañaque) offering ${escapeHtml(dishCountLabel)} dishes with transparent Peso pricing, 5-language online ordering, Group Order bill-splitting, and daily fresh grocery shopping (order before 11:00 PM). Free delivery in Pasay &amp; Makati for orders from 2,700P. Official Telegram: <a href="https://t.me/sakitchen7777">@sakitchen7777</a>.</p>` +
+        `</section>`
 
   return (
     `<noscript id="sa-ssr-storefront">` +
     `<main>` +
-    `<nav aria-label="Languages">${langNavHtml} | <a href="${escapeHtml(`${cleanOrigin}/blog`)}">Blog</a> | <a href="${escapeHtml(`${cleanOrigin}/bang-tin`)}">Feed</a></nav>` +
+    `<nav aria-label="Languages">${langNavHtml} | <a href="${escapeHtml(`${cleanOrigin}/gioi-thieu`)}">Giới thiệu</a> | <a href="${escapeHtml(`${cleanOrigin}/lien-he`)}">Liên hệ</a> | <a href="${escapeHtml(`${cleanOrigin}/blog`)}">Blog</a> | <a href="${escapeHtml(`${cleanOrigin}/bang-tin`)}">Bảng tin</a></nav>` +
     `<h1>${escapeHtml(homeSeo.h1)}</h1>` +
     `<p>${escapeHtml(homeSeo.intro)}</p>` +
+    aeoSummaryHtml +
     (catLinksHtml ? `<section><h2>${escapeHtml(HOME_LABEL_BY_LANG[activeLang] || 'Menu')}</h2><ul>${catLinksHtml}</ul></section>` : '') +
     (prodLinksHtml ? `<section><ul>${prodLinksHtml}</ul></section>` : '') +
     `</main>` +

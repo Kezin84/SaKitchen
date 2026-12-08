@@ -6,7 +6,7 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    "not_found_handling": "none",
     "run_worker_first": [
       "/api/*",
       "/manifest.webmanifest",
@@ -16,6 +16,13 @@
       "/icon-192.png",
       "/icon-512.png",
       "/og-share.jpg",
+      "/llms.txt",
+      "/llms-full.txt",
+      "/admin",
+      "/admin/*",
+      "/login",
+      "/crm",
+      "/crm/*",
       "/",
       "/vi",
       "/vi/*",

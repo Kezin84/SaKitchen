@@ -1533,12 +1533,18 @@ function scrollToTop() {
 }
 
 function getViDishName(item) {
+  if (item?.Ten_hang_custom && String(item?.Ten_hang || '').trim()) {
+    return String(item.Ten_hang).trim()
+  }
   const code = String(item?.Ma_hang || '').trim()
   const hh = code ? hangHoaViMap.value.get(code) : null
   return hh?._viName || item?.Ten_hang || code || 'Món ăn'
 }
 
 function getViDishDvt(item) {
+  if (item?.Dvt_custom) {
+    return String(item?.Dvt ?? item?.dvt ?? '').trim()
+  }
   const code = String(item?.Ma_hang || '').trim()
   const hh = code ? hangHoaViMap.value.get(code) : null
   return hh?._viDvt || item?.Dvt || item?.dvt || ''

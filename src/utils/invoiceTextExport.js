@@ -260,12 +260,13 @@ export function buildExportGroupedRows(items = [], { isCostMode = false, hangHoa
   const groups = new Map()
   for (const item of items) {
     const rawCode = String(item?.maHang || item?.Ma_hang || '').trim()
-    const codeKey = rawCode || item?.tenHang || item?.Ten_hang || ''
+    const nameKey = String(item?.tenHang || item?.Ten_hang || '').trim()
+    const codeKey = rawCode || nameKey
     const sizeKey = item?.size || item?.Size || ''
     const dvtKey = item?.dvt || item?.Dvt || ''
     const currency = item?.donViTienTe || item?.Don_vi_tien_te || 'P'
     const unitPrice = getExportItemUnitPrice(item, { isCostMode, hangHoaByMaMap })
-    const gKey = `${codeKey}__${sizeKey}__${dvtKey}__${currency}__${unitPrice}`
+    const gKey = `${codeKey}__${nameKey}__${sizeKey}__${dvtKey}__${currency}__${unitPrice}`
 
     if (!groups.has(gKey)) {
       groups.set(gKey, {

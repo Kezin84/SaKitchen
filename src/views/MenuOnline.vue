@@ -10072,11 +10072,16 @@ const cartItems = computed(() => {
         ...(matched || {}),
         lineId: li.lineId,
         Ma_hang: li.Ma_hang || matched?.Ma_hang || li.lineId,
-        Ten_hang: matched ? matched.Ten_hang : li.Ten_hang,
+        Ten_hang:
+          li.Ten_hang_custom && String(li.Ten_hang || '').trim()
+            ? String(li.Ten_hang).trim()
+            : matched
+              ? matched.Ten_hang
+              : li.Ten_hang,
         Danh_muc: matched?.Danh_muc || li.Danh_muc || '',
         Danh_muc_cha: matched?.Danh_muc_cha || li.Danh_muc_cha || '',
         Size: li.Size || matched?.Size || '',
-        Dvt: matched ? matched.Dvt : li.Dvt || '',
+        Dvt: li.Dvt_custom ? li.Dvt || '' : matched ? matched.Dvt : li.Dvt || '',
         Main_img: matched?.Main_img || li.Main_img || '',
         Don_vi_tien_te:
           li.Don_vi_tien_te || matched?.Don_vi_tien_te || menu.value[0]?.Don_vi_tien_te || 'P',

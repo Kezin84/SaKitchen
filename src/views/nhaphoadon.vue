@@ -3403,7 +3403,7 @@
           </div>
           <div>
             <h3 class="pmv4-title">Chỉnh sửa sản phẩm</h3>
-            <p class="pmv4-subtitle">{{ editItem.tenHang }}</p>
+            <p class="pmv4-subtitle">{{ editItem.tenHang || 'Chưa nhập tên món' }}</p>
           </div>
         </div>
         <button class="pmv4-close" @click="showEditModal=false">
@@ -3465,6 +3465,19 @@
                 <span>{{ m.name }}</span>
                 <span v-if="m.dupTag" class="omg-dup-tag">{{ m.dupTag }}</span>
               </button>
+            </div>
+          </div>
+
+          <!-- Row 0: Dish Name (Tên món) -->
+          <div class="pmv4-field-group span-full">
+            <label class="pmv4-label">Tên món</label>
+            <div class="pmv4-input-wrap">
+              <input
+                type="text"
+                v-model="editItem.tenHang"
+                placeholder="Nhập tên món..."
+                class="pmv4-input"
+              />
             </div>
           </div>
 
@@ -6751,7 +6764,8 @@ function mapServerOrderItemToPosRow(raw, maHD, soHD, ngayTaoStr) {
     So_hoa_don: soHD,
     Ngay_tao_duong_lich: ngayTaoStr || formatDateTimeVN(),
     Ma_hang: raw?.Ma_hang || '',
-    Ten_hang: raw?.Ten_hang || '',
+    Ten_hang: raw?.Ten_hang || raw?.tenHang || '',
+    ...(raw?.Ten_hang_custom ? { Ten_hang_custom: true } : {}),
     Trang_thai: raw?.Trang_thai || 'Còn hàng',
     Danh_muc: raw?.Danh_muc || '',
     Size: raw?.Size || '',
@@ -6787,7 +6801,7 @@ function mapServerOrderItemToPosRow(raw, maHD, soHD, ngayTaoStr) {
     tongGiamTru: d.tongGiamTru,
     tongGiamGiaDong: d.tongGiamTru,
     maHang: raw?.Ma_hang || '',
-    tenHang: raw?.Ten_hang || '',
+    tenHang: raw?.Ten_hang || raw?.tenHang || '',
     size: raw?.Size || '',
     dvt: raw?.Dvt || '',
     danhMuc: raw?.Danh_muc || '',
@@ -8094,12 +8108,13 @@ const groupedOrderDisplayItems = computed(() => {
 
   items.value.forEach((item, idx) => {
     const rawCode = String(item?.maHang || item?.Ma_hang || '').trim()
-    const codeKey = rawCode || item?.tenHang || ''
+    const nameKey = String(item?.tenHang || item?.Ten_hang || '').trim()
+    const codeKey = rawCode || nameKey
     const sizeKey = item?.size || item?.Size || ''
     const dvtKey = item?.dvt || item?.Dvt || ''
     const currency = item?.donViTienTe || item?.Don_vi_tien_te || 'P'
     const giaBan = Number(item?.giaBan ?? item?.Gia_ban ?? 0)
-    const gKey = `${codeKey}__${sizeKey}__${dvtKey}__${currency}__${giaBan}`
+    const gKey = `${codeKey}__${nameKey}__${sizeKey}__${dvtKey}__${currency}__${giaBan}`
     const meta = getOrderItemMeta(item)
 
     if (!groups.has(gKey)) {
@@ -8789,6 +8804,7 @@ function addItem() {
       (i.Ma_hang || i.maHang) === maHangKey && 
       (i.Size ?? i.size ?? '') === sizeKey && 
       (i.Dvt ?? i.dvt ?? '') === dvtKey &&
+      (!i.Ten_hang_custom || String(i.Ten_hang || i.tenHang || '').trim() === tenHangTrim) &&
       isSameItemOwner(i, targetMember)
     )
   }
@@ -9655,6 +9671,7 @@ function buildInvoicePayload(targetStatus = '', adminMessage = '') {
       lineId: it.lineId || '',
       Ma_hang: it.Ma_hang || it.maHang || '',
       Ten_hang: it.Ten_hang || it.tenHang || '',
+      ...(it.Ten_hang_custom ? { Ten_hang_custom: true } : {}),
       Size: it.Size || it.size || '',
       Dvt: it.Dvt ?? it.dvt ?? '',
       ...(it.Dvt_custom ? { Dvt_custom: true } : {}),
@@ -9953,6 +9970,7 @@ async function saveOrderDraftFromInvoice() {
         ...it,
         Ma_hang: it.Ma_hang || it.maHang || '',
         Ten_hang: it.Ten_hang || it.tenHang || '',
+        ...(it.Ten_hang_custom ? { Ten_hang_custom: true } : {}),
         Size: it.Size || it.size || '',
         Dvt: it.Dvt ?? it.dvt ?? '',
         ...(it.Dvt_custom ? { Dvt_custom: true } : {}),
@@ -10696,12 +10714,13 @@ const exportGroupedRows = computed(() => {
   const groups = new Map()
   for (const item of items.value) {
     const rawCode = String(item?.maHang || item?.Ma_hang || '').trim()
-    const codeKey = rawCode || item?.tenHang || ''
+    const nameKey = String(item?.tenHang || item?.Ten_hang || '').trim()
+    const codeKey = rawCode || nameKey
     const sizeKey = item?.size || item?.Size || ''
     const dvtKey = item?.dvt || item?.Dvt || ''
     const currency = item?.donViTienTe || item?.Don_vi_tien_te || 'P'
     const unitPrice = getExportItemUnitPrice(item)
-    const gKey = `${codeKey}__${sizeKey}__${dvtKey}__${currency}__${unitPrice}`
+    const gKey = `${codeKey}__${nameKey}__${sizeKey}__${dvtKey}__${currency}__${unitPrice}`
 
     if (!groups.has(gKey)) {
       groups.set(gKey, {
@@ -10928,11 +10947,15 @@ function openEditItem(item, idx, siblingEntries = []) {
   editIndex.value = idx
   const cloned = JSON.parse(JSON.stringify(item))
   cloned.giaGoc = getOrderItemGiaGoc(cloned)
+  cloned.tenHang = String(cloned.tenHang ?? cloned.Ten_hang ?? '').trim()
+  cloned.Ten_hang = cloned.tenHang
+  cloned.Ten_hang_custom = Boolean(cloned.Ten_hang_custom)
   cloned.dvt = String(cloned.dvt ?? cloned.Dvt ?? '').trim()
   cloned.Dvt = cloned.dvt
   cloned.Dvt_custom = Boolean(cloned.Dvt_custom)
   cloned.nccLoaiGiam = normalizeNccDiscountType(cloned.Ncc_loai_giam ?? cloned.nccLoaiGiam)
   cloned.nccGiaTriGiam = normalizeNccDiscountValue(cloned.Ncc_gia_tri_giam ?? cloned.nccGiaTriGiam)
+  for (const key of Object.keys(editItem)) delete editItem[key]
   Object.assign(editItem, cloned)
   const hint = getOrderPrimaryMemberHint(items.value)
   editItemMemberKey.value = resolveMemberGroupKeyForItem(item, hint)
@@ -10947,11 +10970,15 @@ function switchEditModalSibling(sib) {
   editIndex.value = sib.idx
   const cloned = JSON.parse(JSON.stringify(liveItem))
   cloned.giaGoc = getOrderItemGiaGoc(cloned)
+  cloned.tenHang = String(cloned.tenHang ?? cloned.Ten_hang ?? '').trim()
+  cloned.Ten_hang = cloned.tenHang
+  cloned.Ten_hang_custom = Boolean(cloned.Ten_hang_custom)
   cloned.dvt = String(cloned.dvt ?? cloned.Dvt ?? '').trim()
   cloned.Dvt = cloned.dvt
   cloned.Dvt_custom = Boolean(cloned.Dvt_custom)
   cloned.nccLoaiGiam = normalizeNccDiscountType(cloned.Ncc_loai_giam ?? cloned.nccLoaiGiam)
   cloned.nccGiaTriGiam = normalizeNccDiscountValue(cloned.Ncc_gia_tri_giam ?? cloned.nccGiaTriGiam)
+  for (const key of Object.keys(editItem)) delete editItem[key]
   Object.assign(editItem, cloned)
   const hint = getOrderPrimaryMemberHint(items.value)
   editItemMemberKey.value = resolveMemberGroupKeyForItem(liveItem, hint)
@@ -10965,6 +10992,12 @@ function deleteItem(idx) {
 
 function saveEditItem() {
   const i = editItem
+
+  const nextTenHang = String(i.tenHang ?? '').trim()
+  if (!nextTenHang) {
+    toast('warn', 'Vui lòng nhập tên món')
+    return
+  }
 
   const hang = hangHoaList.value.find(h => h.Ma_hang === i.maHang)
   if (hang && isOutOfStock(hang)) {
@@ -11006,11 +11039,18 @@ function saveEditItem() {
   i.Gia_ban = i.giaBan
   i.Giam_gia = i.giamGia
   i.Ghi_chu = i.ghiChuHang || '' // ✅ CẬP NHẬT GHI CHÚ HÀNG
-  const prevDvt = String(items.value[editIndex.value]?.dvt ?? items.value[editIndex.value]?.Dvt ?? '').trim()
+  const prevItem = items.value[editIndex.value]
+  const prevTenHang = String(prevItem?.tenHang ?? prevItem?.Ten_hang ?? '').trim()
+  i.tenHang = nextTenHang
+  i.Ten_hang = nextTenHang
+  if (nextTenHang !== prevTenHang || prevItem?.Ten_hang_custom) {
+    i.Ten_hang_custom = true
+  }
+  const prevDvt = String(prevItem?.dvt ?? prevItem?.Dvt ?? '').trim()
   const nextDvt = String(i.dvt ?? '').trim()
   i.dvt = nextDvt
   i.Dvt = nextDvt
-  if (nextDvt !== prevDvt || items.value[editIndex.value]?.Dvt_custom) {
+  if (nextDvt !== prevDvt || prevItem?.Dvt_custom) {
     i.Dvt_custom = true
   }
 
@@ -11090,12 +11130,14 @@ function findProductOrderIndex(product, targetMember = getTargetMemberPayload())
   const maHangKey = product.Ma_hang
   const sizeKey = product.Size || ''
   const dvtKey = product.Dvt || ''
+  const tenHangKey = String(product.Ten_hang || '').trim()
 
   return items.value.findIndex(
     (i) =>
       (i.Ma_hang || i.maHang) === maHangKey &&
       (i.Size ?? i.size ?? '') === sizeKey &&
       (i.Dvt ?? i.dvt ?? '') === dvtKey &&
+      (!i.Ten_hang_custom || String(i.Ten_hang || i.tenHang || '').trim() === tenHangKey) &&
       isSameItemOwner(i, targetMember),
   )
 }
@@ -14970,6 +15012,9 @@ textarea:focus {
   border-radius: 20px !important;
   width: 500px !important;
   max-width: 95vw;
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
   padding: 0 !important;
   overflow: hidden;
   box-shadow: 0 30px 60px rgba(0, 0, 0, 0.7) !important;
@@ -14989,6 +15034,7 @@ textarea:focus {
   padding: 16px 20px;
   background: rgba(255, 255, 255, 0.02);
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  flex-shrink: 0;
 }
 
 .pmv4-header-info {
@@ -15178,6 +15224,9 @@ textarea:focus {
 /* Body */
 .pmv4-body {
   padding: 20px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 /* Stock Strip (Minimal) */
@@ -15387,6 +15436,7 @@ textarea:focus {
   justify-content: flex-end;
   gap: 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.05);
+  flex-shrink: 0;
 }
 
 .pmv4-btn-ghost {

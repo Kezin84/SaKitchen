@@ -476,10 +476,12 @@ async function handleHoanThanhDon(payload) {
       Ngay_tao_duong_lich: s(i.Ngay_tao_duong_lich || resolvedNgayTao),
       Ma_hang: s(i.Ma_hang),
       Ten_hang: s(i.Ten_hang),
+      ...(i.Ten_hang_custom ? { Ten_hang_custom: true } : {}),
       Trang_thai: s(i.Trang_thai || 'Còn hàng'),
       Danh_muc: s(i.Danh_muc),
       Size: s(i.Size),
       Dvt: s(i.Dvt),
+      ...(i.Dvt_custom ? { Dvt_custom: true } : {}),
       So_luong: n(i.So_luong),
       Gia_goc: n(i.Gia_goc),
       Gia_ban: n(i.Gia_ban),
@@ -818,10 +820,14 @@ function resolveCanonicalViItem(item, hangHoaMap) {
   const hh = maHang ? hangHoaMap.get(maHang) : null
   const hhI18n = hh ? normalizeProductI18n(hh) : null
 
+  const hasCustomTen = Boolean(item?.Ten_hang_custom || item?._tenHangCustom)
+  const rawTen = s(item?.Ten_hang ?? item?.tenHang).trim()
   const tenVi =
-    hhI18n?.vi?.Ten_hang ||
-    s(hh?.Ten_hang).trim() ||
-    s(item?._tenVi || item?.Ten_hang_vi || item?.Ten_hang || item?.tenHang).trim()
+    hasCustomTen && rawTen
+      ? rawTen
+      : hhI18n?.vi?.Ten_hang ||
+        s(hh?.Ten_hang).trim() ||
+        s(item?._tenVi || item?.Ten_hang_vi || item?.Ten_hang || item?.tenHang).trim()
 
   const danhMucVi =
     hhI18n?.vi?.Danh_muc ||
@@ -868,6 +874,7 @@ function resolveCanonicalViItem(item, hangHoaMap) {
     lineId: s(item?.lineId).trim() || makeLineId(maHang || tenVi, item?.Nguoi_dat_id || 'host'),
     Ma_hang: maHang,
     Ten_hang: tenVi,
+    ...(hasCustomTen && rawTen ? { Ten_hang_custom: true } : {}),
     Danh_muc: danhMucVi,
     Dvt: dvtVi,
     ...(hasCustomDvt ? { Dvt_custom: true } : {}),
@@ -1597,7 +1604,13 @@ export async function upsertLiveOrderItem({
     ...item,
     lineId: targetLineKey,
     So_luong: nextQty,
-    // Keep admin-edited price when customer only changes qty/note
+    // Keep admin-edited name/unit/price when customer only changes qty/note
+    ...(role !== 'admin' && existingLine?.Ten_hang_custom
+      ? { Ten_hang: existingLine.Ten_hang ?? '', Ten_hang_custom: true }
+      : {}),
+    ...(role !== 'admin' && existingLine?.Dvt_custom
+      ? { Dvt: existingLine.Dvt ?? '', Dvt_custom: true }
+      : {}),
     Gia_ban:
       role === 'admin' && item.Gia_ban !== undefined
         ? n(item.Gia_ban)
@@ -1841,6 +1854,9 @@ export async function submitCustomerOrder(body = {}) {
         {
           ...rawIt,
           Gia_ban: existingLine?.Gia_ban !== undefined ? existingLine.Gia_ban : rawIt.Gia_ban,
+          ...(existingLine?.Ten_hang_custom
+            ? { Ten_hang: existingLine.Ten_hang ?? '', Ten_hang_custom: true }
+            : {}),
           ...(existingLine?.Dvt_custom
             ? { Dvt: existingLine.Dvt ?? '', Dvt_custom: true }
             : {}),
@@ -2350,10 +2366,12 @@ export async function adminSyncOrderItems(body = {}) {
         Ngay_tao_duong_lich: nowStr,
         Ma_hang: s(it.Ma_hang),
         Ten_hang: s(it.Ten_hang),
+        ...(it.Ten_hang_custom ? { Ten_hang_custom: true } : {}),
         Trang_thai: 'Còn hàng',
         Danh_muc: s(it.Danh_muc),
         Size: s(it.Size),
         Dvt: s(it.Dvt),
+        ...(it.Dvt_custom ? { Dvt_custom: true } : {}),
         So_luong: n(it.So_luong),
         Gia_goc: n(it.Gia_goc),
         Gia_ban: n(it.Gia_ban),
@@ -2766,10 +2784,12 @@ export async function duyetDonHang(body = {}) {
       Ngay_tao_duong_lich: nowStr,
       Ma_hang: s(it.Ma_hang),
       Ten_hang: s(it.Ten_hang),
+      ...(it.Ten_hang_custom ? { Ten_hang_custom: true } : {}),
       Trang_thai: 'Còn hàng',
       Danh_muc: s(it.Danh_muc),
       Size: s(it.Size),
       Dvt: s(it.Dvt),
+      ...(it.Dvt_custom ? { Dvt_custom: true } : {}),
       So_luong: n(it.So_luong),
       Gia_goc: n(it.Gia_goc),
       Gia_ban: n(it.Gia_ban),

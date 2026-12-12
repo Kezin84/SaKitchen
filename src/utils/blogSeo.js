@@ -12,6 +12,12 @@ export const DEFAULT_SIDEBAR_MENU_CTA_TEXT = 'Đặt món 24/24 ngay'
 export const DEFAULT_SIDEBAR_MENU_CTA_SUB = 'Freeship Pasay & Makati từ 2.700P'
 export const DEFAULT_SIDEBAR_CATEGORIES_TITLE = 'Chuyên mục Blog'
 export const DEFAULT_SIDEBAR_MINI_TOC_TITLE = 'Trong bài viết này'
+export const DEFAULT_SIDEBAR_STICKY_CTA_TITLE = 'Thèm món Việt chuẩn vị 24/24?'
+export const DEFAULT_SIDEBAR_STICKY_CTA_DESC = 'Freeship Pasay & Makati từ 2.700P · Giao nhanh tận nơi'
+export const DEFAULT_SIDEBAR_STICKY_CTA_BTN_TEXT = 'Đặt món 24/24 ngay'
+export const DEFAULT_SIDEBAR_STICKY_CTA_BTN_URL = '/vi'
+export const DEFAULT_SIDEBAR_STICKY_CTA_SEC_TEXT = 'Liên hệ bếp chính chủ'
+export const DEFAULT_SIDEBAR_STICKY_CTA_SEC_URL = '/lien-he'
 
 export function slugifyVi(raw = '') {
   return String(raw || '')
@@ -382,6 +388,7 @@ export function normalizePostSidebarOverride(post = {}) {
 
   const rawCat = raw.categories && typeof raw.categories === 'object' ? raw.categories : {}
   const rawToc = raw.miniToc && typeof raw.miniToc === 'object' ? raw.miniToc : {}
+  const rawCta = raw.stickyCta && typeof raw.stickyCta === 'object' ? raw.stickyCta : {}
 
   return {
     layout,
@@ -411,6 +418,15 @@ export function normalizePostSidebarOverride(post = {}) {
     miniToc: {
       mode: normalizeSidebarBlockMode(rawToc.mode),
       title: String(rawToc.title || '').trim(),
+    },
+    stickyCta: {
+      mode: normalizeSidebarBlockMode(rawCta.mode),
+      title: String(rawCta.title || '').trim(),
+      desc: String(rawCta.desc || '').trim(),
+      btnText: String(rawCta.btnText || '').trim(),
+      btnUrl: String(rawCta.btnUrl || '').trim(),
+      secondaryText: String(rawCta.secondaryText || '').trim(),
+      secondaryUrl: String(rawCta.secondaryUrl || '').trim(),
     },
   }
 }
@@ -472,6 +488,20 @@ export function compactPostSidebarOverride(rawOverride = {}) {
             ...(norm.miniToc.title ? { title: norm.miniToc.title } : {}),
           }
   }
+  if (norm.stickyCta.mode !== 'global') {
+    out.stickyCta =
+      norm.stickyCta.mode === 'hidden'
+        ? { mode: 'hidden' }
+        : {
+            mode: 'custom',
+            ...(norm.stickyCta.title ? { title: norm.stickyCta.title } : {}),
+            ...(norm.stickyCta.desc ? { desc: norm.stickyCta.desc } : {}),
+            ...(norm.stickyCta.btnText ? { btnText: norm.stickyCta.btnText } : {}),
+            ...(norm.stickyCta.btnUrl ? { btnUrl: norm.stickyCta.btnUrl } : {}),
+            ...(norm.stickyCta.secondaryText ? { secondaryText: norm.stickyCta.secondaryText } : {}),
+            ...(norm.stickyCta.secondaryUrl ? { secondaryUrl: norm.stickyCta.secondaryUrl } : {}),
+          }
+  }
   return out
 }
 
@@ -506,6 +536,23 @@ export function normalizeBlogSidebarConfig(raw = {}) {
     categoryLabels: normalizeTocCustomLabels(src.categoryLabels),
     showMiniToc: toBool(src.showMiniToc, true),
     miniTocTitle: String(src.miniTocTitle || '').trim() || DEFAULT_SIDEBAR_MINI_TOC_TITLE,
+    showStickyCta: toBool(src.showStickyCta, true),
+    stickyCtaTitle: String(src.stickyCtaTitle || '').trim() || DEFAULT_SIDEBAR_STICKY_CTA_TITLE,
+    stickyCtaDesc: String(src.stickyCtaDesc || '').trim() || DEFAULT_SIDEBAR_STICKY_CTA_DESC,
+    stickyCtaBtnText:
+      String(src.stickyCtaBtnText || '').trim() || DEFAULT_SIDEBAR_STICKY_CTA_BTN_TEXT,
+    stickyCtaBtnUrl:
+      src.stickyCtaBtnUrl !== undefined
+        ? String(src.stickyCtaBtnUrl || '').trim()
+        : DEFAULT_SIDEBAR_STICKY_CTA_BTN_URL,
+    stickyCtaSecondaryText:
+      src.stickyCtaSecondaryText !== undefined
+        ? String(src.stickyCtaSecondaryText || '').trim()
+        : DEFAULT_SIDEBAR_STICKY_CTA_SEC_TEXT,
+    stickyCtaSecondaryUrl:
+      src.stickyCtaSecondaryUrl !== undefined
+        ? String(src.stickyCtaSecondaryUrl || '').trim()
+        : DEFAULT_SIDEBAR_STICKY_CTA_SEC_URL,
   }
 }
 
@@ -635,12 +682,26 @@ export function resolveEffectiveBlogSidebar(currentPost, allPosts = [], sidebarC
     mode: tocOv.mode,
   }
 
+  const ctaOv = ov.stickyCta
+  const stickyCta = {
+    visible:
+      enabled && (ctaOv.mode === 'hidden' ? false : ctaOv.mode === 'custom' ? true : cfg.showStickyCta),
+    title: (ctaOv.mode === 'custom' && ctaOv.title) || cfg.stickyCtaTitle,
+    desc: (ctaOv.mode === 'custom' && ctaOv.desc) || cfg.stickyCtaDesc,
+    btnText: (ctaOv.mode === 'custom' && ctaOv.btnText) || cfg.stickyCtaBtnText,
+    btnUrl: (ctaOv.mode === 'custom' && ctaOv.btnUrl) || cfg.stickyCtaBtnUrl || '/vi',
+    secondaryText: (ctaOv.mode === 'custom' && ctaOv.secondaryText) || cfg.stickyCtaSecondaryText,
+    secondaryUrl: (ctaOv.mode === 'custom' && ctaOv.secondaryUrl) || cfg.stickyCtaSecondaryUrl,
+    mode: ctaOv.mode,
+  }
+
   const overriddenCount =
     (ov.layout !== 'global' ? 1 : 0) +
     (ov.featured.mode !== 'global' ? 1 : 0) +
     (ov.menu.mode !== 'global' ? 1 : 0) +
     (ov.categories.mode !== 'global' ? 1 : 0) +
-    (ov.miniToc.mode !== 'global' ? 1 : 0)
+    (ov.miniToc.mode !== 'global' ? 1 : 0) +
+    (ov.stickyCta.mode !== 'global' ? 1 : 0)
 
   return {
     enabled,
@@ -649,6 +710,7 @@ export function resolveEffectiveBlogSidebar(currentPost, allPosts = [], sidebarC
     menu,
     categories,
     miniToc,
+    stickyCta,
     overriddenCount,
   }
 }

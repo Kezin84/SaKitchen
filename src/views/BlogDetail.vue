@@ -202,6 +202,27 @@ const showMiniTocWidget = computed(() =>
   ),
 )
 
+const showStickyCtaCard = computed(() =>
+  Boolean(effectiveSidebar.value.enabled && effectiveSidebar.value.stickyCta.visible),
+)
+
+const stickyPrimaryUrl = computed(
+  () => String(effectiveSidebar.value.stickyCta.btnUrl || '').trim() || '/vi',
+)
+const stickySecondaryUrl = computed(
+  () => String(effectiveSidebar.value.stickyCta.secondaryUrl || '').trim() || '/lien-he',
+)
+
+const stickyFallbackBlock = computed(() => {
+  if (showMiniTocWidget.value || showStickyCtaCard.value) return 'default'
+  if (effectiveSidebar.value.menu.visible) return 'menu'
+  if (sidebarFeatured.value.visible) return 'featured'
+  if (effectiveSidebar.value.categories.visible && sidebarBlogCategories.value.length > 0) {
+    return 'categories'
+  }
+  return 'default'
+})
+
 const hasSidebar = computed(() =>
   Boolean(
     post.value &&
@@ -209,7 +230,8 @@ const hasSidebar = computed(() =>
       (sidebarFeatured.value.visible ||
         effectiveSidebar.value.menu.visible ||
         (effectiveSidebar.value.categories.visible && sidebarBlogCategories.value.length > 0) ||
-        showMiniTocWidget.value),
+        showMiniTocWidget.value ||
+        showStickyCtaCard.value),
   ),
 )
 
@@ -809,10 +831,10 @@ function formatDate(ts) {
       </section>
         </div>
 
-        <!-- RIGHT SIDEBAR (FEATURED POSTS + MENU CTA + BLOG CATEGORIES + STICKY MINI TOC) -->
+        <!-- RIGHT SIDEBAR (FEATURED POSTS + MENU CTA + BLOG CATEGORIES + STICKY MINI TOC + STICKY CTA) -->
         <aside v-if="hasSidebar" class="article-sidebar" aria-label="Bài viết nổi bật và thực đơn">
           <!-- 1. FEATURED POSTS -->
-          <section v-if="sidebarFeatured.visible" class="sb-card sb-featured">
+          <section v-if="sidebarFeatured.visible && stickyFallbackBlock !== 'featured'" class="sb-card sb-featured">
             <h2 class="sb-heading">{{ sidebarFeatured.title }}</h2>
             <ul class="sb-featured-list">
               <li v-for="(fp, idx) in sidebarFeatured.items" :key="'sbf-' + (fp.ID || fp.Slug)">
@@ -836,8 +858,8 @@ function formatDate(ts) {
             </ul>
           </section>
 
-          <!-- 2. HIGHLIGHTED MENU CATEGORIES + ORDER CTA (above Mini TOC when Mini TOC is shown) -->
-          <section v-if="effectiveSidebar.menu.visible && showMiniTocWidget" class="sb-card sb-menu">
+          <!-- 2. HIGHLIGHTED MENU CATEGORIES + ORDER CTA -->
+          <section v-if="effectiveSidebar.menu.visible && stickyFallbackBlock !== 'menu'" class="sb-card sb-menu">
             <h2 class="sb-heading">{{ effectiveSidebar.menu.title }}</h2>
             <ul v-if="sidebarMenuCategories.length" class="sb-menu-list">
               <li v-for="mc in sidebarMenuCategories" :key="'sbm-' + mc.viKey">
@@ -860,7 +882,7 @@ function formatDate(ts) {
 
           <!-- 3. BLOG SILO CATEGORIES -->
           <section
-            v-if="effectiveSidebar.categories.visible && sidebarBlogCategories.length"
+            v-if="effectiveSidebar.categories.visible && sidebarBlogCategories.length && stickyFallbackBlock !== 'categories'"
             class="sb-card sb-categories"
           >
             <h2 class="sb-heading">{{ effectiveSidebar.categories.title }}</h2>
@@ -878,39 +900,92 @@ function formatDate(ts) {
             </ul>
           </section>
 
-          <!-- 4. STICKY UNIT: MINI TOC (SCROLLSPY) OR FALLBACK MENU CTA -->
+          <!-- 4. STICKY UNIT: MINI TOC + CUSTOM STICKY CTA CARD (OR AUTO-FALLBACK SO SIDEBAR NEVER GOES EMPTY) -->
           <div class="sb-sticky-group">
-            <nav
-              v-if="showMiniTocWidget"
-              class="sb-card sb-mini-toc"
-              :aria-label="effectiveSidebar.miniToc.title"
-            >
-              <div class="sb-mini-toc-head">
-                <h2 class="sb-heading is-compact">{{ effectiveSidebar.miniToc.title }}</h2>
-                <span class="sb-progress-pill">{{ readProgress }}%</span>
-              </div>
-              <div class="sb-progress-track" aria-hidden="true">
-                <div class="sb-progress-fill" :style="{ width: readProgress + '%' }"></div>
-              </div>
-              <ol class="sb-mini-toc-list">
-                <li
-                  v-for="item in renderedArticle.tocItems"
-                  :key="'mtoc-' + item.id"
-                  :class="[`lvl-${item.level}`, { active: activeTocId === item.id }]"
-                >
-                  <a :href="`#${item.id}`" @click.prevent="scrollToHeading(item.id)">
-                    <span class="sb-mtoc-num">{{ item.number }}.</span>
-                    <span class="sb-mtoc-text">{{ item.text }}</span>
-                  </a>
-                </li>
-              </ol>
-              <RouterLink v-if="effectiveSidebar.menu.visible" to="/vi" class="sb-mini-order-btn">
-                <i class="ri-shopping-basket-2-fill"></i>
-                <span>{{ effectiveSidebar.menu.ctaText }}</span>
-              </RouterLink>
-            </nav>
+            <template v-if="stickyFallbackBlock === 'default'">
+              <nav
+                v-if="showMiniTocWidget"
+                class="sb-card sb-mini-toc"
+                :aria-label="effectiveSidebar.miniToc.title"
+              >
+                <div class="sb-mini-toc-head">
+                  <h2 class="sb-heading is-compact">{{ effectiveSidebar.miniToc.title }}</h2>
+                  <span class="sb-progress-pill">{{ readProgress }}%</span>
+                </div>
+                <div class="sb-progress-track" aria-hidden="true">
+                  <div class="sb-progress-fill" :style="{ width: readProgress + '%' }"></div>
+                </div>
+                <ol class="sb-mini-toc-list">
+                  <li
+                    v-for="item in renderedArticle.tocItems"
+                    :key="'mtoc-' + item.id"
+                    :class="[`lvl-${item.level}`, { active: activeTocId === item.id }]"
+                  >
+                    <a :href="`#${item.id}`" @click.prevent="scrollToHeading(item.id)">
+                      <span class="sb-mtoc-num">{{ item.number }}.</span>
+                      <span class="sb-mtoc-text">{{ item.text }}</span>
+                    </a>
+                  </li>
+                </ol>
+              </nav>
 
-            <section v-else-if="effectiveSidebar.menu.visible" class="sb-card sb-menu">
+              <!-- 5. CUSTOMIZABLE STICKY CONVERSION CTA CARD -->
+              <section v-if="showStickyCtaCard" class="sb-card sb-sticky-cta-card">
+                <div class="sb-scta-badge">
+                  <i class="ri-fire-fill"></i>
+                  <span>{{ brand.siteName }} · Phục vụ 24/24</span>
+                </div>
+                <h3 class="sb-scta-title">{{ effectiveSidebar.stickyCta.title }}</h3>
+                <p v-if="effectiveSidebar.stickyCta.desc" class="sb-scta-desc">
+                  {{ effectiveSidebar.stickyCta.desc }}
+                </p>
+                <div class="sb-scta-actions">
+                  <RouterLink
+                    v-if="stickyPrimaryUrl.startsWith('/')"
+                    :to="stickyPrimaryUrl"
+                    class="sb-cta-btn"
+                  >
+                    <i class="ri-shopping-basket-2-fill"></i>
+                    <span>{{ effectiveSidebar.stickyCta.btnText }}</span>
+                    <i class="ri-arrow-right-line"></i>
+                  </RouterLink>
+                  <a
+                    v-else
+                    :href="stickyPrimaryUrl"
+                    :target="/^https?:\/\//i.test(stickyPrimaryUrl) ? '_blank' : undefined"
+                    :rel="/^https?:\/\//i.test(stickyPrimaryUrl) ? 'noopener noreferrer' : undefined"
+                    class="sb-cta-btn"
+                  >
+                    <i class="ri-shopping-basket-2-fill"></i>
+                    <span>{{ effectiveSidebar.stickyCta.btnText }}</span>
+                    <i class="ri-arrow-right-line"></i>
+                  </a>
+
+                  <template v-if="effectiveSidebar.stickyCta.secondaryText">
+                    <RouterLink
+                      v-if="stickySecondaryUrl.startsWith('/')"
+                      :to="stickySecondaryUrl"
+                      class="sb-scta-sec-btn"
+                    >
+                      <i class="ri-customer-service-2-line"></i>
+                      <span>{{ effectiveSidebar.stickyCta.secondaryText }}</span>
+                    </RouterLink>
+                    <a
+                      v-else
+                      :href="stickySecondaryUrl"
+                      :target="/^https?:\/\//i.test(stickySecondaryUrl) ? '_blank' : undefined"
+                      :rel="/^https?:\/\//i.test(stickySecondaryUrl) ? 'noopener noreferrer' : undefined"
+                      class="sb-scta-sec-btn"
+                    >
+                      <i class="ri-customer-service-2-line"></i>
+                      <span>{{ effectiveSidebar.stickyCta.secondaryText }}</span>
+                    </a>
+                  </template>
+                </div>
+              </section>
+            </template>
+
+            <section v-else-if="stickyFallbackBlock === 'menu'" class="sb-card sb-menu">
               <h2 class="sb-heading">{{ effectiveSidebar.menu.title }}</h2>
               <ul v-if="sidebarMenuCategories.length" class="sb-menu-list">
                 <li v-for="mc in sidebarMenuCategories" :key="'sbms-' + mc.viKey">
@@ -929,6 +1004,46 @@ function formatDate(ts) {
                 <i class="ri-arrow-right-line"></i>
               </RouterLink>
               <p v-if="effectiveSidebar.menu.ctaSub" class="sb-cta-sub">{{ effectiveSidebar.menu.ctaSub }}</p>
+            </section>
+
+            <section v-else-if="stickyFallbackBlock === 'featured'" class="sb-card sb-featured">
+              <h2 class="sb-heading">{{ sidebarFeatured.title }}</h2>
+              <ul class="sb-featured-list">
+                <li v-for="(fp, idx) in sidebarFeatured.items" :key="'sbfs-' + (fp.ID || fp.Slug)">
+                  <RouterLink :to="`/blog/${fp.Slug}`" class="sb-featured-link">
+                    <div class="sb-featured-thumb">
+                      <img
+                        v-if="fp.Featured_Image"
+                        :src="toOptimizedImageUrl(fp.Featured_Image, { width: 160, crop: 'limit' })"
+                        :alt="fp.Featured_Alt || fp.Title"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <span v-else class="sb-featured-idx">{{ String(idx + 1).padStart(2, '0') }}</span>
+                    </div>
+                    <div class="sb-featured-body">
+                      <span class="sb-featured-title">{{ fp.Title }}</span>
+                      <span v-if="fp.Category_Name" class="sb-featured-cat">{{ fp.Category_Name }}</span>
+                    </div>
+                  </RouterLink>
+                </li>
+              </ul>
+            </section>
+
+            <section v-else-if="stickyFallbackBlock === 'categories'" class="sb-card sb-categories">
+              <h2 class="sb-heading">{{ effectiveSidebar.categories.title }}</h2>
+              <ul class="sb-cat-list">
+                <li v-for="cat in sidebarBlogCategories" :key="'sbcs-' + cat.Slug">
+                  <RouterLink
+                    :to="`/blog/danh-muc/${encodeURIComponent(cat.Slug)}`"
+                    class="sb-cat-link"
+                    :class="{ active: post.Category_Slug === cat.Slug }"
+                  >
+                    <span>{{ cat.Name }}</span>
+                    <span class="sb-cat-count">{{ cat.count }}</span>
+                  </RouterLink>
+                </li>
+              </ul>
             </section>
           </div>
         </aside>
@@ -1295,10 +1410,11 @@ function formatDate(ts) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 316px;
   gap: 28px;
-  align-items: start;
+  align-items: stretch;
 }
 .article-main-col {
   min-width: 0;
+  align-self: start;
 }
 .article-sidebar {
   min-width: 0;
@@ -1311,7 +1427,7 @@ function formatDate(ts) {
   top: 82px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 .sb-card {
   background: var(--sa-surface, #ffffff);
@@ -1566,7 +1682,8 @@ function formatDate(ts) {
   list-style: none;
   margin: 0;
   padding: 0 6px 0 0;
-  max-height: min(54vh, 460px);
+  max-height: min(260px, calc(100vh - 380px));
+  min-height: 96px;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
@@ -1637,6 +1754,63 @@ function formatDate(ts) {
 .sb-mtoc-num {
   font-weight: 800;
   flex-shrink: 0;
+}
+.sb-sticky-cta-card {
+  background: var(--sa-surface, #ffffff);
+  border: 1.5px solid var(--sa-accent, #059669);
+  box-shadow: 0 10px 24px rgba(5, 150, 105, 0.12);
+}
+.sb-scta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--sa-accent, #059669);
+  background: var(--sa-accent-soft, rgba(5, 150, 105, 0.12));
+  padding: 3px 9px;
+  border-radius: 999px;
+  margin-bottom: 9px;
+}
+.sb-scta-title {
+  margin: 0 0 6px;
+  font-size: 15.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--sa-text, #111827);
+}
+.sb-scta-desc {
+  margin: 0 0 13px;
+  font-size: 12.8px;
+  line-height: 1.48;
+  color: var(--sa-text-muted, #64748b);
+}
+.sb-scta-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-scta-sec-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 999px;
+  background: transparent;
+  border: 1px solid var(--sa-border-strong, #cbd5e1);
+  color: var(--sa-text, #1f2937);
+  text-decoration: none;
+  font-size: 12.8px;
+  font-weight: 700;
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.sb-scta-sec-btn:hover {
+  border-color: var(--sa-accent, #059669);
+  color: var(--sa-accent, #059669);
+  background: var(--sa-accent-soft, rgba(5, 150, 105, 0.08));
 }
 .sb-mini-order-btn {
   margin-top: 12px;

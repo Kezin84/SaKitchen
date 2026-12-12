@@ -13,6 +13,9 @@ import {
   DEFAULT_SIDEBAR_MENU_CTA_SUB,
   DEFAULT_SIDEBAR_CATEGORIES_TITLE,
   DEFAULT_SIDEBAR_MINI_TOC_TITLE,
+  DEFAULT_SIDEBAR_STICKY_CTA_TITLE,
+  DEFAULT_SIDEBAR_STICKY_CTA_DESC,
+  DEFAULT_SIDEBAR_STICKY_CTA_BTN_TEXT,
   formatTocCountBadge,
   slugifyVi,
   normalizeBlogPost,
@@ -787,6 +790,7 @@ function clonePostSidebarOverride() {
       customLabels: { ...cur.categories.customLabels },
     },
     miniToc: { ...cur.miniToc },
+    stickyCta: { ...cur.stickyCta },
   }
 }
 
@@ -941,6 +945,18 @@ const postMiniTocRowSummary = computed(() => {
     : 'Theo chung: Đang ẩn'
 })
 
+const postStickyCtaRowSummary = computed(() => {
+  const c = postSidebarOv.value.stickyCta
+  if (c.mode === 'hidden') return 'Đang ẩn riêng ở bài này'
+  if (c.mode === 'custom') {
+    const btn = c.btnText || sidebarForm.value.stickyCtaBtnText
+    return `Tùy chỉnh: "${btn}"${c.btnUrl ? ` → ${c.btnUrl}` : ''}`
+  }
+  return sidebarForm.value.showStickyCta
+    ? `Theo chung: "${sidebarForm.value.stickyCtaBtnText}"`
+    : 'Theo chung: Đang ẩn'
+})
+
 // Per-post featured posts manual picker helpers
 const postSelectedFeaturedPosts = computed(() => {
   const byId = new Map(posts.value.map((p) => [p.ID, p]))
@@ -1054,7 +1070,8 @@ const postPreviewHasAnyWidget = computed(() =>
       (effectivePostSidebar.value.featured.visible ||
         effectivePostSidebar.value.menu.visible ||
         (effectivePostSidebar.value.categories.visible && postPreviewBlogCats.value.length > 0) ||
-        postPreviewShowMiniToc.value),
+        postPreviewShowMiniToc.value ||
+        effectivePostSidebar.value.stickyCta.visible),
   ),
 )
 
@@ -2244,6 +2261,82 @@ function getPreviewUrl(post) {
                 </div>
               </div>
             </div>
+
+            <!-- SECTION 5: STICKY CONVERSION CTA CARD -->
+            <div class="sb-cfg-block">
+              <div class="sb-cfg-block-head">
+                <div class="sb-cfg-block-title">
+                  <span class="sb-cfg-step">5</span>
+                  <div>
+                    <h4>Thẻ CTA chuyển đổi bám cuộn (dưới Mục lục mini)</h4>
+                    <p>Trượt mượt theo khách xuống tận cuối bài để tăng tỉ lệ đặt món / liên hệ, không để trống cột phải.</p>
+                  </div>
+                </div>
+                <label class="toggle-switch">
+                  <input v-model="sidebarForm.showStickyCta" type="checkbox" />
+                  <span class="ts-slider"></span>
+                  <span class="ts-text">{{ sidebarForm.showStickyCta ? 'Hiện' : 'Ẩn' }}</span>
+                </label>
+              </div>
+              <div v-if="sidebarForm.showStickyCta" class="sb-cfg-block-body">
+                <div class="toc-controls-grid">
+                  <div class="field-group">
+                    <label>Tiêu đề thẻ CTA</label>
+                    <input
+                      v-model="sidebarForm.stickyCtaTitle"
+                      type="text"
+                      class="cms-input"
+                      :placeholder="DEFAULT_SIDEBAR_STICKY_CTA_TITLE"
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label>Mô tả ngắn / Ưu đãi</label>
+                    <input
+                      v-model="sidebarForm.stickyCtaDesc"
+                      type="text"
+                      class="cms-input"
+                      :placeholder="DEFAULT_SIDEBAR_STICKY_CTA_DESC"
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label>Chữ trên nút CTA chính</label>
+                    <input
+                      v-model="sidebarForm.stickyCtaBtnText"
+                      type="text"
+                      class="cms-input"
+                      :placeholder="DEFAULT_SIDEBAR_STICKY_CTA_BTN_TEXT"
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label>Link nút CTA chính (trống = /vi)</label>
+                    <input
+                      v-model="sidebarForm.stickyCtaBtnUrl"
+                      type="text"
+                      class="cms-input"
+                      placeholder="/vi hoặc https://t.me/..."
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label>Chữ nút phụ (tùy chọn, trống = ẩn)</label>
+                    <input
+                      v-model="sidebarForm.stickyCtaSecondaryText"
+                      type="text"
+                      class="cms-input"
+                      placeholder="Liên hệ bếp chính chủ"
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label>Link nút phụ</label>
+                    <input
+                      v-model="sidebarForm.stickyCtaSecondaryUrl"
+                      type="text"
+                      class="cms-input"
+                      placeholder="/lien-he hoặc https://..."
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div class="sb-cfg-footer">
@@ -2351,6 +2444,21 @@ function getPreviewUrl(post) {
                   <span class="active">1. Mở đầu &amp; Tổng quan</span>
                   <span>2. Chi tiết &amp; Bảng giá</span>
                   <span>3. Câu hỏi thường gặp</span>
+                </div>
+              </div>
+
+              <div v-if="sidebarForm.showStickyCta" class="sb-pv-card is-sticky-cta-pv">
+                <div class="sb-pv-scta-title">
+                  {{ sidebarForm.stickyCtaTitle.trim() || DEFAULT_SIDEBAR_STICKY_CTA_TITLE }}
+                </div>
+                <div v-if="sidebarForm.stickyCtaDesc" class="sb-pv-scta-desc">
+                  {{ sidebarForm.stickyCtaDesc }}
+                </div>
+                <div class="sb-pv-cta">
+                  {{ sidebarForm.stickyCtaBtnText.trim() || DEFAULT_SIDEBAR_STICKY_CTA_BTN_TEXT }} →
+                </div>
+                <div v-if="sidebarForm.stickyCtaSecondaryText" class="sb-pv-cta-sec">
+                  {{ sidebarForm.stickyCtaSecondaryText }}
                 </div>
               </div>
             </template>
@@ -3238,6 +3346,107 @@ function getPreviewUrl(post) {
                       </p>
                     </div>
                   </div>
+
+                  <!-- BLOCK 5: STICKY CONVERSION CTA CARD -->
+                  <div class="sb-block-row" :class="`is-${postSidebarOv.stickyCta.mode}`">
+                    <div class="sb-block-row-head">
+                      <div class="sb-block-row-meta">
+                        <strong>5. Thẻ CTA chuyển đổi bám cuộn</strong>
+                        <span>{{ postStickyCtaRowSummary }}</span>
+                      </div>
+                      <div class="sb-seg-ctrl" role="group" aria-label="Chế độ Thẻ CTA bám cuộn">
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.stickyCta.mode === 'global' }"
+                          @click="setPostSidebarBlockMode('stickyCta', 'global')"
+                        >
+                          Theo chung
+                        </button>
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.stickyCta.mode === 'custom' }"
+                          @click="setPostSidebarBlockMode('stickyCta', 'custom')"
+                        >
+                          Tùy chỉnh
+                        </button>
+                        <button
+                          type="button"
+                          :class="{
+                            active: postSidebarOv.stickyCta.mode === 'hidden',
+                            'is-hide': postSidebarOv.stickyCta.mode === 'hidden',
+                          }"
+                          @click="setPostSidebarBlockMode('stickyCta', 'hidden')"
+                        >
+                          Ẩn
+                        </button>
+                      </div>
+                    </div>
+
+                    <div v-if="postSidebarOv.stickyCta.mode === 'custom'" class="sb-block-row-body">
+                      <div class="sb-cfg-grid-2">
+                        <div class="field-group">
+                          <label>Tiêu đề thẻ CTA riêng (trống = lấy chung)</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.stickyCta.title"
+                            :placeholder="sidebarForm.stickyCtaTitle || DEFAULT_SIDEBAR_STICKY_CTA_TITLE"
+                            @input="updatePostSidebarBlock('stickyCta', { title: $event.target.value })"
+                          />
+                        </div>
+                        <div class="field-group">
+                          <label>Mô tả ngắn / Ưu đãi riêng (trống = lấy chung)</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.stickyCta.desc"
+                            :placeholder="sidebarForm.stickyCtaDesc || DEFAULT_SIDEBAR_STICKY_CTA_DESC"
+                            @input="updatePostSidebarBlock('stickyCta', { desc: $event.target.value })"
+                          />
+                        </div>
+                        <div class="field-group">
+                          <label>Chữ nút CTA chính (trống = lấy chung)</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.stickyCta.btnText"
+                            :placeholder="sidebarForm.stickyCtaBtnText || DEFAULT_SIDEBAR_STICKY_CTA_BTN_TEXT"
+                            @input="updatePostSidebarBlock('stickyCta', { btnText: $event.target.value })"
+                          />
+                        </div>
+                        <div class="field-group">
+                          <label>Link nút CTA chính (trống = lấy chung)</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.stickyCta.btnUrl"
+                            :placeholder="sidebarForm.stickyCtaBtnUrl || '/vi'"
+                            @input="updatePostSidebarBlock('stickyCta', { btnUrl: $event.target.value })"
+                          />
+                        </div>
+                        <div class="field-group" style="margin-bottom: 0;">
+                          <label>Chữ nút phụ riêng (trống = lấy chung)</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.stickyCta.secondaryText"
+                            :placeholder="sidebarForm.stickyCtaSecondaryText || 'VD: Liên hệ bếp'"
+                            @input="updatePostSidebarBlock('stickyCta', { secondaryText: $event.target.value })"
+                          />
+                        </div>
+                        <div class="field-group" style="margin-bottom: 0;">
+                          <label>Link nút phụ riêng</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.stickyCta.secondaryUrl"
+                            :placeholder="sidebarForm.stickyCtaSecondaryUrl || '/lien-he'"
+                            @input="updatePostSidebarBlock('stickyCta', { secondaryUrl: $event.target.value })"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </template>
               </div>
 
@@ -3353,6 +3562,18 @@ function getPreviewUrl(post) {
                       <p v-if="liveTocItems.length > 6" class="sb-pv-note">
                         + {{ liveTocItems.length - 6 }} mục lục nữa (cuộn gọn trong hộp)
                       </p>
+                    </div>
+
+                    <!-- 5. Preview Sticky CTA Card -->
+                    <div v-if="effectivePostSidebar.stickyCta.visible" class="sb-pv-card is-sticky-cta-pv">
+                      <div class="sb-pv-scta-title">{{ effectivePostSidebar.stickyCta.title }}</div>
+                      <div v-if="effectivePostSidebar.stickyCta.desc" class="sb-pv-scta-desc">
+                        {{ effectivePostSidebar.stickyCta.desc }}
+                      </div>
+                      <div class="sb-pv-cta">{{ effectivePostSidebar.stickyCta.btnText }} →</div>
+                      <div v-if="effectivePostSidebar.stickyCta.secondaryText" class="sb-pv-cta-sec">
+                        {{ effectivePostSidebar.stickyCta.secondaryText }}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -6142,6 +6363,33 @@ function getPreviewUrl(post) {
   max-width: 100%;
   box-sizing: border-box;
   overflow: hidden;
+}
+.sb-pv-card.is-sticky-cta-pv {
+  background: linear-gradient(155deg, #ecfdf5 0%, #ffffff 100%);
+  border-color: #a7f3d0;
+}
+.sb-pv-scta-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #064e3b;
+  margin-bottom: 4px;
+}
+.sb-pv-scta-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #475569;
+  margin-bottom: 9px;
+}
+.sb-pv-cta-sec {
+  margin-top: 6px;
+  text-align: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid #6ee7b7;
+  background: #ffffff;
+  color: #047857;
+  font-size: 11.5px;
+  font-weight: 700;
 }
 .sb-pv-toc-lines span {
   overflow: hidden;

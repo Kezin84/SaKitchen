@@ -4,6 +4,14 @@
 import { toOptimizedImageUrl } from './brandAssets.js'
 
 export const DEFAULT_TOC_TITLE = 'Mục lục bài viết'
+export const DEFAULT_TOC_COUNT_LABEL = 'mục'
+
+export const DEFAULT_SIDEBAR_FEATURED_TITLE = 'Bài viết nổi bật'
+export const DEFAULT_SIDEBAR_MENU_TITLE = 'Thực đơn nổi bật 24/24'
+export const DEFAULT_SIDEBAR_MENU_CTA_TEXT = 'Đặt món 24/24 ngay'
+export const DEFAULT_SIDEBAR_MENU_CTA_SUB = 'Freeship Pasay & Makati từ 2.700P'
+export const DEFAULT_SIDEBAR_CATEGORIES_TITLE = 'Chuyên mục Blog'
+export const DEFAULT_SIDEBAR_MINI_TOC_TITLE = 'Trong bài viết này'
 
 export function slugifyVi(raw = '') {
   return String(raw || '')
@@ -92,20 +100,78 @@ export function sanitizeBlogHtml(html = '') {
   return clean.trim()
 }
 
+export function normalizeTocCustomLabels(raw) {
+  let obj = raw
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      obj = JSON.parse(raw)
+    } catch {
+      obj = {}
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {}
+  const clean = {}
+  for (const [k, v] of Object.entries(obj)) {
+    const key = String(k || '').trim()
+    const val = String(v ?? '').trim()
+    if (!key || /[.$#[\]/]/.test(key) || !val) continue
+    clean[key] = val
+  }
+  return clean
+}
+
+export function normalizeTocHiddenIds(raw) {
+  let list = raw
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      list = JSON.parse(raw)
+    } catch {
+      list = raw.split(',').map((x) => x.trim())
+    }
+  } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    list = Object.values(raw)
+  }
+  if (!Array.isArray(list)) return []
+  const seen = new Set()
+  const clean = []
+  for (const item of list) {
+    const id = String(item || '').trim()
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    clean.push(id)
+  }
+  return clean
+}
+
+export function formatTocCountBadge(count, countLabel = DEFAULT_TOC_COUNT_LABEL, showCount = true) {
+  if (!showCount) return ''
+  const num = Number(count || 0)
+  if (!Number.isFinite(num) || num <= 0) return ''
+  const label = String(countLabel ?? '').trim() || DEFAULT_TOC_COUNT_LABEL
+  if (label.includes('{n}')) {
+    return label.replace(/\{n\}/g, String(num))
+  }
+  return `${num} ${label}`
+}
+
 /**
  * Easy Table of Contents (WordPress-style) processor:
  * Scans <h2>, <h3>, <h4> tags, injects unique clean Vietnamese slug `id="..."`
  * anchors, and builds a hierarchical numbered TOC (`1.`, `1.1.`, `2.`).
+ * Supports optional custom TOC labels (`customLabels`) and hidden heading IDs (`hiddenIds`).
  *
  * @param {string} html
- * @param {{ maxLevel?: number }} [options]
- * @returns {{ htmlWithIds: string, tocItems: Array<{ id: string, level: number, text: string, number: string }> }}
+ * @param {{ maxLevel?: number, customLabels?: Record<string, string>, hiddenIds?: string[] }} [options]
+ * @returns {{ htmlWithIds: string, tocItems: Array<{ id: string, level: number, text: string, originalText: string, customText: string, number: string, hidden: boolean }>, allTocItems: Array<{ id: string, level: number, text: string, originalText: string, customText: string, number: string, hidden: boolean }> }}
  */
 export function extractTocAndInjectHeadingIds(html = '', options = {}) {
   const rawMax = Number(options.maxLevel)
   const maxLevel = rawMax === 2 || rawMax === 3 || rawMax === 4 ? rawMax : 3
+  const customLabels = normalizeTocCustomLabels(options.customLabels)
+  const hiddenSet = new Set(normalizeTocHiddenIds(options.hiddenIds))
   const usedIds = new Map()
   const tocItems = []
+  const allTocItems = []
 
   let c2 = 0
   let c3 = 0
@@ -132,37 +198,58 @@ export function extractTocAndInjectHeadingIds(html = '', options = {}) {
       )
 
       if (level <= maxLevel) {
+        const hidden = hiddenSet.has(uniqueId)
+        const customText = customLabels[uniqueId] || ''
+        const displayText = customText || plainText
         let number = ''
-        if (level === 2) {
-          c2 += 1
-          c3 = 0
-          c4 = 0
-          number = `${c2}`
-        } else if (level === 3) {
-          if (c2 === 0) c2 = 1
-          c3 += 1
-          c4 = 0
-          number = `${c2}.${c3}`
-        } else {
-          if (c2 === 0) c2 = 1
-          if (c3 === 0) c3 = 1
-          c4 += 1
-          number = `${c2}.${c3}.${c4}`
+
+        if (!hidden) {
+          if (level === 2) {
+            c2 += 1
+            c3 = 0
+            c4 = 0
+            number = `${c2}`
+          } else if (level === 3) {
+            if (c2 === 0) c2 = 1
+            c3 += 1
+            c4 = 0
+            number = `${c2}.${c3}`
+          } else {
+            if (c2 === 0) c2 = 1
+            if (c3 === 0) c3 = 1
+            c4 += 1
+            number = `${c2}.${c3}.${c4}`
+          }
         }
 
-        tocItems.push({
+        const entry = {
           id: uniqueId,
           level,
-          text: plainText,
+          text: displayText,
+          originalText: plainText,
+          customText,
           number,
-        })
+          hidden,
+        }
+
+        allTocItems.push(entry)
+        if (!hidden) {
+          tocItems.push(entry)
+        }
       }
 
       return `<h${level} id="${uniqueId}"${attrsWithoutId}>${innerHtml}</h${level}>`
     },
   )
 
-  return { htmlWithIds, tocItems }
+  return { htmlWithIds, tocItems, allTocItems }
+}
+
+export function wrapResponsiveTables(html = '') {
+  return String(html || '').replace(
+    /(<table\b[^>]*>[\s\S]*?<\/table>)/gi,
+    '<div class="blog-table-scroll">$1</div>',
+  )
 }
 
 /**
@@ -170,12 +257,13 @@ export function extractTocAndInjectHeadingIds(html = '', options = {}) {
  * 1) Sanitize unsafe HTML
  * 2) Inject heading slug IDs & extract numbered Auto TOC
  * 3) Upgrade <img ... data-caption="..."> into semantic <figure><img ...><figcaption>...</figcaption></figure>
+ * 4) Wrap <table> in horizontal-scroll container for mobile safety
  */
 export function renderBlogArticleHtml(rawHtml = '', options = {}) {
   const safeHtml = sanitizeBlogHtml(rawHtml)
-  const { htmlWithIds, tocItems } = extractTocAndInjectHeadingIds(safeHtml, options)
+  const { htmlWithIds, tocItems, allTocItems } = extractTocAndInjectHeadingIds(safeHtml, options)
 
-  const html = htmlWithIds.replace(/<img\b([^>]*?)>/gi, (fullTag, rawAttrs) => {
+  const htmlWithFigures = htmlWithIds.replace(/<img\b([^>]*?)>/gi, (fullTag, rawAttrs) => {
     const capMatch = rawAttrs.match(/\bdata-caption\s*=\s*(?:"([^"]*)"|'([^']*)')/i)
     const caption = decodeBasicHtmlEntities((capMatch?.[1] ?? capMatch?.[2] ?? '').trim())
     let nextAttrs = rawAttrs.replace(/\bsrc\s*=\s*(["'])([^"']+)\1/i, (m, q, srcUrl) => {
@@ -189,7 +277,8 @@ export function renderBlogArticleHtml(rawHtml = '', options = {}) {
     return `<figure class="blog-figure">${imgTag}<figcaption class="blog-figcaption">${escapeHtml(caption)}</figcaption></figure>`
   })
 
-  return { html, tocItems }
+  const html = wrapResponsiveTables(htmlWithFigures)
+  return { html, tocItems, allTocItems }
 }
 
 export function parseTags(raw) {
@@ -241,6 +330,388 @@ function toBool(val, fallback = true) {
   if (s === 'false' || s === '0' || s === 'no' || s === 'off') return false
   if (s === 'true' || s === '1' || s === 'yes' || s === 'on') return true
   return fallback
+}
+
+export function normalizeSidebarFeaturedMode(val) {
+  const s = String(val || '').trim().toLowerCase()
+  if (s === 'auto' || s === 'manual' || s === 'hidden') return s
+  return 'global'
+}
+
+export function normalizeSidebarBlockMode(val) {
+  const s = String(val || '').trim().toLowerCase()
+  if (s === 'custom' || s === 'hidden') return s
+  return 'global'
+}
+
+export function normalizePostSidebarOverride(post = {}) {
+  const raw =
+    post?.Sidebar_Override && typeof post.Sidebar_Override === 'object' ? post.Sidebar_Override : {}
+
+  const layoutRaw = String(raw.layout || '').trim().toLowerCase()
+  const layout = layoutRaw === 'show' || layoutRaw === 'hide' ? layoutRaw : 'global'
+
+  // Backward-compatible fallback from legacy Sidebar_Featured_* fields
+  const rawFeat = raw.featured && typeof raw.featured === 'object' ? raw.featured : {}
+  const legacyFeatMode = normalizeSidebarFeaturedMode(post?.Sidebar_Featured_Mode)
+  let featMode = normalizeSidebarBlockMode(rawFeat.mode)
+  let featSource = String(rawFeat.source || '').trim().toLowerCase() === 'manual' ? 'manual' : 'auto'
+  let featTitle = String(rawFeat.title || '').trim()
+  let featPostIds = normalizeTocHiddenIds(rawFeat.postIds)
+  if (!rawFeat.mode && legacyFeatMode !== 'global') {
+    if (legacyFeatMode === 'hidden') {
+      featMode = 'hidden'
+    } else {
+      featMode = 'custom'
+      featSource = legacyFeatMode === 'manual' ? 'manual' : 'auto'
+      featTitle = featTitle || String(post?.Sidebar_Featured_Title || '').trim()
+      if (!featPostIds.length) featPostIds = normalizeTocHiddenIds(post?.Sidebar_Featured_Ids)
+    }
+  }
+  const rawFeatMax = Number(rawFeat.maxCount)
+  const featMaxCount =
+    Number.isFinite(rawFeatMax) && rawFeatMax >= 1 && rawFeatMax <= 10 ? Math.round(rawFeatMax) : 0
+
+  const rawMenu = raw.menu && typeof raw.menu === 'object' ? raw.menu : {}
+  const menuMode = normalizeSidebarBlockMode(rawMenu.mode)
+  const menuSource =
+    String(rawMenu.source || '').trim().toLowerCase() === 'manual' ? 'manual' : 'auto'
+  const rawMenuMax = Number(rawMenu.maxCount)
+  const menuMaxCount =
+    Number.isFinite(rawMenuMax) && rawMenuMax >= 2 && rawMenuMax <= 12 ? Math.round(rawMenuMax) : 0
+
+  const rawCat = raw.categories && typeof raw.categories === 'object' ? raw.categories : {}
+  const rawToc = raw.miniToc && typeof raw.miniToc === 'object' ? raw.miniToc : {}
+
+  return {
+    layout,
+    featured: {
+      mode: featMode,
+      title: featTitle,
+      source: featSource,
+      maxCount: featMaxCount,
+      postIds: featPostIds,
+    },
+    menu: {
+      mode: menuMode,
+      title: String(rawMenu.title || '').trim(),
+      source: menuSource,
+      maxCount: menuMaxCount,
+      itemKeys: normalizeTocHiddenIds(rawMenu.itemKeys),
+      ctaText: String(rawMenu.ctaText || '').trim(),
+      ctaSub: String(rawMenu.ctaSub || '').trim(),
+    },
+    categories: {
+      mode: normalizeSidebarBlockMode(rawCat.mode),
+      title: String(rawCat.title || '').trim(),
+      source: String(rawCat.source || '').trim().toLowerCase() === 'manual' ? 'manual' : 'auto',
+      categorySlugs: normalizeTocHiddenIds(rawCat.categorySlugs),
+      customLabels: normalizeTocCustomLabels(rawCat.customLabels),
+    },
+    miniToc: {
+      mode: normalizeSidebarBlockMode(rawToc.mode),
+      title: String(rawToc.title || '').trim(),
+    },
+  }
+}
+
+export function compactPostSidebarOverride(rawOverride = {}) {
+  const norm = normalizePostSidebarOverride({ Sidebar_Override: rawOverride })
+  const out = {}
+  if (norm.layout !== 'global') out.layout = norm.layout
+  if (norm.featured.mode !== 'global') {
+    out.featured =
+      norm.featured.mode === 'hidden'
+        ? { mode: 'hidden' }
+        : {
+            mode: 'custom',
+            ...(norm.featured.title ? { title: norm.featured.title } : {}),
+            source: norm.featured.source,
+            ...(norm.featured.maxCount ? { maxCount: norm.featured.maxCount } : {}),
+            ...(norm.featured.source === 'manual' && norm.featured.postIds.length
+              ? { postIds: norm.featured.postIds }
+              : {}),
+          }
+  }
+  if (norm.menu.mode !== 'global') {
+    out.menu =
+      norm.menu.mode === 'hidden'
+        ? { mode: 'hidden' }
+        : {
+            mode: 'custom',
+            ...(norm.menu.title ? { title: norm.menu.title } : {}),
+            source: norm.menu.source,
+            ...(norm.menu.maxCount ? { maxCount: norm.menu.maxCount } : {}),
+            ...(norm.menu.source === 'manual' && norm.menu.itemKeys.length
+              ? { itemKeys: norm.menu.itemKeys }
+              : {}),
+            ...(norm.menu.ctaText ? { ctaText: norm.menu.ctaText } : {}),
+            ...(norm.menu.ctaSub ? { ctaSub: norm.menu.ctaSub } : {}),
+          }
+  }
+  if (norm.categories.mode !== 'global') {
+    const hasCustomCatLabels = Object.keys(norm.categories.customLabels).length > 0
+    out.categories =
+      norm.categories.mode === 'hidden'
+        ? { mode: 'hidden' }
+        : {
+            mode: 'custom',
+            ...(norm.categories.title ? { title: norm.categories.title } : {}),
+            ...(norm.categories.source === 'manual'
+              ? { source: 'manual', categorySlugs: norm.categories.categorySlugs }
+              : {}),
+            ...(hasCustomCatLabels ? { customLabels: norm.categories.customLabels } : {}),
+          }
+  }
+  if (norm.miniToc.mode !== 'global') {
+    out.miniToc =
+      norm.miniToc.mode === 'hidden'
+        ? { mode: 'hidden' }
+        : {
+            mode: 'custom',
+            ...(norm.miniToc.title ? { title: norm.miniToc.title } : {}),
+          }
+  }
+  return out
+}
+
+export function normalizeBlogSidebarConfig(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const modeRaw = String(src.featuredMode || '').trim().toLowerCase()
+  const featuredMode = modeRaw === 'manual' ? 'manual' : 'auto'
+  const rawMax = Number(src.featuredMaxCount)
+  const featuredMaxCount =
+    Number.isFinite(rawMax) && rawMax >= 1 && rawMax <= 10 ? Math.round(rawMax) : 5
+  const rawMenuMax = Number(src.menuMaxCount)
+  const menuMaxCount =
+    Number.isFinite(rawMenuMax) && rawMenuMax >= 2 && rawMenuMax <= 12 ? Math.round(rawMenuMax) : 6
+
+  return {
+    enabled: toBool(src.enabled, true),
+    showFeatured: toBool(src.showFeatured, true),
+    featuredTitle: String(src.featuredTitle || '').trim() || DEFAULT_SIDEBAR_FEATURED_TITLE,
+    featuredMode,
+    featuredPostIds: normalizeTocHiddenIds(src.featuredPostIds),
+    featuredMaxCount,
+    showMenu: toBool(src.showMenu, true),
+    menuTitle: String(src.menuTitle || '').trim() || DEFAULT_SIDEBAR_MENU_TITLE,
+    menuMaxCount,
+    menuCtaText: String(src.menuCtaText || '').trim() || DEFAULT_SIDEBAR_MENU_CTA_TEXT,
+    menuCtaSub: String(src.menuCtaSub || '').trim() || DEFAULT_SIDEBAR_MENU_CTA_SUB,
+    showCategories: toBool(src.showCategories, true),
+    categoriesTitle: String(src.categoriesTitle || '').trim() || DEFAULT_SIDEBAR_CATEGORIES_TITLE,
+    categoriesMode:
+      String(src.categoriesMode || '').trim().toLowerCase() === 'manual' ? 'manual' : 'auto',
+    categorySlugs: normalizeTocHiddenIds(src.categorySlugs),
+    categoryLabels: normalizeTocCustomLabels(src.categoryLabels),
+    showMiniToc: toBool(src.showMiniToc, true),
+    miniTocTitle: String(src.miniTocTitle || '').trim() || DEFAULT_SIDEBAR_MINI_TOC_TITLE,
+  }
+}
+
+export function resolveSidebarFeaturedPosts(currentPost, allPosts = [], sidebarConfig = null) {
+  const cfg = normalizeBlogSidebarConfig(sidebarConfig)
+  const ov = normalizePostSidebarOverride(currentPost || {})
+  const sidebarEnabled = ov.layout === 'hide' ? false : ov.layout === 'show' ? true : cfg.enabled
+  const featOv = ov.featured
+
+  if (!sidebarEnabled || featOv.mode === 'hidden' || (featOv.mode === 'global' && !cfg.showFeatured)) {
+    return {
+      visible: false,
+      title: '',
+      mode: featOv.mode,
+      items: [],
+      usedFallback: false,
+    }
+  }
+
+  const effectiveSource = featOv.mode === 'custom' ? featOv.source : cfg.featuredMode
+  const title =
+    (featOv.mode === 'custom' && featOv.title) ||
+    cfg.featuredTitle ||
+    DEFAULT_SIDEBAR_FEATURED_TITLE
+  const maxCount =
+    featOv.mode === 'custom' && featOv.maxCount > 0 ? featOv.maxCount : cfg.featuredMaxCount
+
+  const currentId = String(currentPost?.ID || '').trim()
+  const currentSlug = String(currentPost?.Slug || '').trim()
+  const candidates = (Array.isArray(allPosts) ? allPosts : []).filter((p) => {
+    if (!isPostPubliclyVisible(p)) return false
+    if (currentId && String(p.ID || '').trim() === currentId) return false
+    if (currentSlug && String(p.Slug || '').trim() === currentSlug) return false
+    return true
+  })
+
+  const buildAutoList = () => {
+    const sorted = [...candidates].sort(compareBlogPosts)
+    const pinned = sorted.filter((p) => p.Pinned)
+    const rest = sorted.filter((p) => !p.Pinned)
+    return [...pinned, ...rest].slice(0, maxCount)
+  }
+
+  if (effectiveSource === 'manual') {
+    const pickedIds = featOv.mode === 'custom' ? featOv.postIds : cfg.featuredPostIds
+    const byId = new Map()
+    const bySlug = new Map()
+    for (const p of candidates) {
+      if (p.ID) byId.set(String(p.ID).trim(), p)
+      if (p.Slug) bySlug.set(String(p.Slug).trim(), p)
+    }
+    const seen = new Set()
+    const manualItems = []
+    for (const key of pickedIds) {
+      const found = byId.get(key) || bySlug.get(key)
+      if (!found) continue
+      const uniq = found.ID || found.Slug
+      if (seen.has(uniq)) continue
+      seen.add(uniq)
+      manualItems.push(found)
+    }
+    if (manualItems.length > 0) {
+      return {
+        visible: true,
+        title,
+        mode: 'manual',
+        items: manualItems,
+        usedFallback: false,
+      }
+    }
+    const fallback = buildAutoList()
+    return {
+      visible: fallback.length > 0,
+      title,
+      mode: 'manual',
+      items: fallback,
+      usedFallback: true,
+    }
+  }
+
+  const autoItems = buildAutoList()
+  return {
+    visible: autoItems.length > 0,
+    title,
+    mode: 'auto',
+    items: autoItems,
+    usedFallback: false,
+  }
+}
+
+export function resolveEffectiveBlogSidebar(currentPost, allPosts = [], sidebarConfig = null) {
+  const cfg = normalizeBlogSidebarConfig(sidebarConfig)
+  const ov = normalizePostSidebarOverride(currentPost || {})
+  const enabled = ov.layout === 'hide' ? false : ov.layout === 'show' ? true : cfg.enabled
+  const featured = resolveSidebarFeaturedPosts(currentPost, allPosts, cfg)
+
+  const menuOv = ov.menu
+  const menuVisible =
+    enabled && (menuOv.mode === 'hidden' ? false : menuOv.mode === 'custom' ? true : cfg.showMenu)
+  const menu = {
+    visible: menuVisible,
+    title: (menuOv.mode === 'custom' && menuOv.title) || cfg.menuTitle,
+    source: menuOv.mode === 'custom' ? menuOv.source : 'auto',
+    maxCount: menuOv.mode === 'custom' && menuOv.maxCount > 0 ? menuOv.maxCount : cfg.menuMaxCount,
+    itemKeys: menuOv.mode === 'custom' ? menuOv.itemKeys : [],
+    ctaText: (menuOv.mode === 'custom' && menuOv.ctaText) || cfg.menuCtaText,
+    ctaSub: (menuOv.mode === 'custom' && menuOv.ctaSub) || cfg.menuCtaSub,
+    mode: menuOv.mode,
+  }
+
+  const catOv = ov.categories
+  const categories = {
+    visible:
+      enabled && (catOv.mode === 'hidden' ? false : catOv.mode === 'custom' ? true : cfg.showCategories),
+    title: (catOv.mode === 'custom' && catOv.title) || cfg.categoriesTitle,
+    source: catOv.mode === 'custom' ? catOv.source : cfg.categoriesMode,
+    categorySlugs: catOv.mode === 'custom' ? catOv.categorySlugs : cfg.categorySlugs,
+    customLabels: catOv.mode === 'custom' ? catOv.customLabels : cfg.categoryLabels,
+    mode: catOv.mode,
+  }
+
+  const tocOv = ov.miniToc
+  const miniToc = {
+    visible:
+      enabled && (tocOv.mode === 'hidden' ? false : tocOv.mode === 'custom' ? true : cfg.showMiniToc),
+    title: (tocOv.mode === 'custom' && tocOv.title) || cfg.miniTocTitle,
+    mode: tocOv.mode,
+  }
+
+  const overriddenCount =
+    (ov.layout !== 'global' ? 1 : 0) +
+    (ov.featured.mode !== 'global' ? 1 : 0) +
+    (ov.menu.mode !== 'global' ? 1 : 0) +
+    (ov.categories.mode !== 'global' ? 1 : 0) +
+    (ov.miniToc.mode !== 'global' ? 1 : 0)
+
+  return {
+    enabled,
+    layout: ov.layout,
+    featured,
+    menu,
+    categories,
+    miniToc,
+    overriddenCount,
+  }
+}
+
+export function resolveSidebarBlogCategories(categoriesCfg, allCategories = [], allPosts = []) {
+  if (!categoriesCfg?.visible) return []
+  const pubPosts = (Array.isArray(allPosts) ? allPosts : []).filter((p) => isPostPubliclyVisible(p))
+  const countBySlug = new Map()
+  const nameBySlug = new Map()
+  for (const p of pubPosts) {
+    const slug = String(p.Category_Slug || '').trim()
+    if (!slug) continue
+    countBySlug.set(slug, (countBySlug.get(slug) || 0) + 1)
+    if (p.Category_Name && !nameBySlug.has(slug)) {
+      nameBySlug.set(slug, String(p.Category_Name).trim())
+    }
+  }
+
+  const labelMap = normalizeTocCustomLabels(categoriesCfg.customLabels)
+  const validCats = (Array.isArray(allCategories) ? allCategories : []).filter((c) =>
+    String(c?.Slug || '').trim(),
+  )
+  const bySlug = new Map()
+  for (const c of validCats) {
+    const slug = String(c.Slug).trim()
+    if (!bySlug.has(slug)) {
+      bySlug.set(slug, { Slug: slug, Name: String(c.Name || slug).trim() })
+    }
+  }
+  for (const slug of countBySlug.keys()) {
+    if (!bySlug.has(slug)) {
+      bySlug.set(slug, { Slug: slug, Name: nameBySlug.get(slug) || slug })
+    }
+  }
+
+  const mapEntry = (cat) => ({
+    Slug: cat.Slug,
+    Name: labelMap[cat.Slug] || cat.Name,
+    originalName: cat.Name,
+    count: countBySlug.get(cat.Slug) || 0,
+  })
+
+  if (categoriesCfg.source === 'manual') {
+    const slugs = normalizeTocHiddenIds(categoriesCfg.categorySlugs)
+    const picked = slugs.map((s) => bySlug.get(s)).filter(Boolean).map(mapEntry)
+    if (picked.length > 0) return picked
+  }
+
+  const seen = new Set()
+  const result = []
+  for (const cat of validCats) {
+    const slug = String(cat.Slug).trim()
+    if (seen.has(slug)) continue
+    const count = countBySlug.get(slug) || 0
+    if (count <= 0) continue
+    seen.add(slug)
+    result.push(mapEntry({ Slug: slug, Name: String(cat.Name || slug).trim() }))
+  }
+  for (const [slug, count] of countBySlug.entries()) {
+    if (seen.has(slug) || count <= 0) continue
+    result.push(mapEntry({ Slug: slug, Name: nameBySlug.get(slug) || slug }))
+  }
+  return result
 }
 
 export function normalizeBlogCategory(raw = {}) {
@@ -360,6 +831,14 @@ export function normalizeBlogPost(raw = {}) {
     TOC_Max_Level: normalizeTocMaxLevel(raw?.TOC_Max_Level),
     TOC_Default_Open: toBool(raw?.TOC_Default_Open, true),
     TOC_Title: String(raw?.TOC_Title || '').trim() || DEFAULT_TOC_TITLE,
+    TOC_Count_Label: String(raw?.TOC_Count_Label || '').trim() || DEFAULT_TOC_COUNT_LABEL,
+    TOC_Show_Count: toBool(raw?.TOC_Show_Count, true),
+    TOC_Custom_Labels: normalizeTocCustomLabels(raw?.TOC_Custom_Labels),
+    TOC_Hidden_Ids: normalizeTocHiddenIds(raw?.TOC_Hidden_Ids),
+    Sidebar_Featured_Mode: normalizeSidebarFeaturedMode(raw?.Sidebar_Featured_Mode),
+    Sidebar_Featured_Title: String(raw?.Sidebar_Featured_Title || '').trim(),
+    Sidebar_Featured_Ids: normalizeTocHiddenIds(raw?.Sidebar_Featured_Ids),
+    Sidebar_Override: normalizePostSidebarOverride(raw),
     Pinned: toBool(raw?.Pinned, false),
     Sort_order:
       Number.isFinite(Number(raw?.Sort_order)) && Number(raw.Sort_order) > 0

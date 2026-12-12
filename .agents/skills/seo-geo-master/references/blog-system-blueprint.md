@@ -39,7 +39,7 @@ Giữ URL ngắn gọn, không dấu, không gắn năm, cách trang chủ tối
      1. **Breadcrumb điều hướng:** `Trang chủ › Blog › Chuyên mục › Tiêu đề ngắn`
      2. **Header bài viết:** Badge chuyên mục · **`<h1>{{Title}}</h1>`** · Hàng metadata gọn (`Tác giả`, `Ngày cập nhật`, `~X phút đọc`)
      3. **Ảnh đại diện (Featured Image):** Tỷ lệ `16:9` (khuyến nghị `1200×630` hoặc `1200×675`), `loading="eager"`, `fetchpriority="high"`, có đầy đủ `alt="{{Featured_Alt}}"`
-     4. **Khung Mục lục tự động (Auto-TOC):** Đóng/mở được, đánh số phân cấp `1.`, `1.1.`, bấm cuộn mượt (`scroll-margin-top` tránh bị che bởi header cố định)
+     4. **Khung Mục lục tự động (Auto-TOC nâng cao):** Đóng/mở được, đánh số phân cấp `1.`, `1.1.`, hỗ trợ **đổi tiêu đề hộp (`TOC_Title` + chip gợi ý theo `Focus_Keyword`)**, **đổi/ẩn nhãn đếm (`TOC_Count_Label`, `TOC_Show_Count`)**, **đổi tên rút gọn từng dòng (`TOC_Custom_Labels`)** và **ẩn từng mục (`TOC_Hidden_Ids`)** mà giữ nguyên tiêu đề H2/H3 gốc trong bài; bấm cuộn mượt (`scroll-margin-top`).
      5. **Thân bài (`Content_HTML`):**
         - Đã qua bộ lọc `sanitizeBlogHtml` (chống XSS) + `extractTocAndInjectHeadingIds`
         - Bọc bảng `<table>` trong container `overflow-x: auto` để **không bị tràn màn hình điện thoại**
@@ -47,15 +47,22 @@ Giữ URL ngắn gọn, không dấu, không gắn năm, cách trang chủ tối
      6. **Hộp CTA Chuyển đổi (Conversion Bridge):** Thiết kế gọn gàng cuối bài (và tùy chọn giữa bài) kéo người đọc quay về **Landing Page / Form đăng ký / Bảng giá / Kênh liên hệ chính** của thương hiệu
      7. **Mục Câu hỏi thường gặp (FAQ Accordion):** Hiển thị đúng mảng `FAQ_Items` khớp 100% với Schema JSON-LD `FAQPage` (Google cấm nhét FAQ vào JSON-LD mà ẩn trên giao diện!)
      8. **Khung Nguồn tham khảo (`References`):** Danh sách link trích dẫn uy tín mở tab mới `rel="noopener noreferrer"`
-     9. **Hộp Tác giả (Author E-E-A-T Card):** Avatar/initials, `Author`, `Author_Role`, `Author_Bio`
+     9. **Hộp Tác giả (Author E-E-A-T Card):** Avatar/initials, `Author`, `Author_Role`, `Author_Bio`, link hồ sơ (`profileUrl` / `sameAs`)
      10. **Bài viết liên quan cùng chuyên mục (Related Posts — 3–6 bài):** Tự động lấy bài cùng `Category_Slug` (bổ sung bài mới nhất nếu ít hơn 3) để tăng Time-on-site và giữ chặt mạch Silo.
+   - **Cột phải Sticky Right Sidebar trên PC (`>= 1060px`, ~`310px` bên cạnh cột bài `~800px`):**
+     - **Khối 1 — Bài viết nổi bật:** Hỗ trợ 2 chế độ **Tự động lấy bài Ghim (`Pinned`)** hoặc **Tự chọn thủ công** + đổi tên tiêu đề header ở cả **cấu hình chung toàn Blog** lẫn **ghi đè riêng từng bài** (tự loại trừ bài đang đọc).
+     - **Khối 2 — Dịch vụ / Danh mục Money Pages + nút CTA:** Giữ gọn 4–6 danh mục ăn tiền nhất + 1 nút CTA độ tương phản cao (không nhồi quá 10–12 link sidebar để tránh loãng SILO); hỗ trợ ghi đè riêng từng bài (chọn danh mục/dự án/món ăn phù hợp ngữ cảnh bài + đổi nút CTA).
+     - **Khối 3 — Chuyên mục Blog (SILO):** Liên kết về `/blog/danh-muc/:slug` (chỉ hiện chuyên mục có bài đã xuất bản).
+     - **Khối 4 — Sticky Mini TOC (ScrollSpy):** Bám cuộn (`position: sticky`) ở phần cuối sidebar kèm thanh `%` tiến độ đọc và thanh cuộn tùy biến mảnh `4px` (ẩn trên Mobile vì đã có TOC đầu bài).
+     - **Ghi đè riêng từng bài (`Sidebar_Override`) + Live Preview:** Trong trình soạn thảo, luôn hiện gọn cả 4 khối với 3 nút độc lập `[Theo chung | Tùy chỉnh | Ẩn]` + công tắc tổng bật/tắt Sidebar riêng bài + cột **Xem trước trực quan (Live Preview)** hiển thị đúng các khối thực tế của bài đó (kèm tự động đọc heading `Content_HTML` cho Mini TOC). Lưu dạng sparse object (chỉ lưu phần khác `'global'`) và đồng bộ ngược trường `Sidebar_Featured_*` cũ.
+     - **Đồng bộ SSR:** Xuất thêm thẻ `<aside>` ngữ nghĩa (tách ngoài `<article>`) tôn trọng `Sidebar_Override` (ẩn/hiện toàn cục và từng khối *Bài viết nổi bật* & *Chuyên mục Blog*) để bot nhận Internal Link khớp giao diện thật ngay lần crawl đầu.
 
 ---
 
 ## 3. Kết nối mượt với Landing Page có sẵn
 
 Để phần Blog trông như một phần liền mạch của thương hiệu chứ không bị "lạc quẻ":
-- **Dùng chung Design Tokens** của Landing Page (màu chủ đạo, font chữ, bo góc, dark/light mode, header & footer).
+- **Dùng chung Design Tokens & Global `SiteFooter`:** Mọi trang công khai (`/`, `/blog`, `/blog/:slug`, `/bang-tin`, `/gioi-thieu`, `/lien-he`) đều phải dùng chung Header/Footer đồng bộ màu sắc, dark/light mode, thông tin Entity NAP (địa chỉ, giờ mở cửa, kênh liên hệ chính chủ) và link SILO — **không để trang Blog hay Bảng tin bị cụt footer**.
 - **Menu điều hướng Landing Page:** Thêm 1 mục `Blog` (hoặc `Cẩm nang / Kiến thức`) trên Header và Footer; có thể thêm section *"Bài viết nổi bật mới nhất"* (3 card) gần cuối Landing Page trỏ sang `/blog/:slug` để truyền sức mạnh trực tiếp từ Trang chủ (Home Page) sang cụm Blog!
 - **Zero-FOUC khi dùng Edge SSR (Hướng 2):**
   - Edge Worker bơm SSR shell (`<div class="seo-ssr-shell">...</div>`) vào trong `<div id="app">`.
@@ -85,9 +92,10 @@ Ngoài 3 trang Blog, với website **chuyên viên tư vấn, agency, B2B hoặc
 ## 5. Trang Admin CMS tùy chọn (`/admin/bai-viet`, `/admin/lien-he` — nếu chọn Hướng 2)
 
 Nếu dự án cần CMS quản trị ngay trên web:
-1. **Admin Blog (`/admin/bai-viet`):** 3 tab gọn:
-   - **Danh sách bài viết:** Lọc theo `Tất cả / Đã đăng / Nháp / Ẩn`, lọc chuyên mục, tìm kiếm, ghim bài, huy hiệu điểm SEO (`100/100`).
-   - **Quản lý chuyên mục:** CRUD chuyên mục (`ID`, `Name`, `Slug`, `Description`, `Order`).
-   - **Trình soạn thảo chuẩn SEO:** Rich-text editor (TipTap/Quill/Markdown) + cột phải hiển thị **Live SEO Score 100 điểm** + **Google SERP Preview** + ô nhập `FAQ_Items`, `References`, `Author_Role`, `Author_Bio`, `Canonical_URL`, `Robots`.
+1. **Admin Blog (`/admin/bai-viet`):** 4 khu vực quản trị gọn:
+   - **Danh sách bài viết:** Lọc theo `Tất cả / Đã đăng / Nháp / Ẩn`, lọc chuyên mục, tìm kiếm, ghim bài, kéo thả thứ tự, huy hiệu điểm SEO (`100/100`).
+   - **Quản lý chuyên mục & Hồ sơ Tác giả E-E-A-T:** CRUD chuyên mục (`ID`, `Name`, `Slug`, `Description`, `Order`) + khuyến nghị có quản lý **Hồ sơ Tác giả tập trung** (`id`, `name`, `role`, `bio`, `avatar`, `profileUrl`/`sameAs`, `isDefault`) để sửa 1 chỗ tự đồng bộ toàn bộ bài viết.
+   - **Cấu hình Sidebar chung toàn Blog:** Bật/tắt từng khối, đổi tên header từng khối, chọn chế độ *Bài viết nổi bật* (`auto` từ bài ghim / `manual` tự chọn & sắp xếp), xem trước trực quan.
+   - **Trình soạn thảo chuẩn SEO:** Rich-text editor (TipTap/Quill/Markdown) + box **Auto-TOC nâng cao** (đổi tên tiêu đề + chip gợi ý theo `Focus_Keyword`, đổi/ẩn nhãn đếm, đổi tên/ẩn từng dòng mục lục) + hộp **Sidebar 4 khối riêng cho bài viết (`[Theo chung | Tùy chỉnh | Ẩn]` + Live Visual Preview)** + **Live SEO Score 100 điểm** + **Google SERP Preview** + ô nhập `FAQ_Items`, `References`, `Author_Role`, `Author_Bio`, `Canonical_URL`, `Robots`.
 2. **Admin Liên hệ, Entity NAP & Cộng đồng (`/admin/lien-he`):**
    - Cho phép tùy chỉnh realtime thông tin NAP, SEO Title/Description trang chủ & Money Pages, danh sách **Kênh MXH + QR**, và mục riêng **Custom Nhóm Cộng đồng** (thêm/sửa/xóa, sắp xếp thứ tự, bật/tắt hiển thị, upload ảnh cover, và **cờ `includeInSameAs`** để chủ web chỉ đưa các nhóm cộng đồng chính chủ vào Schema `sameAs`, tách bạch hoàn toàn khỏi link đối tác/demo bên thứ 3).

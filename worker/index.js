@@ -14,6 +14,9 @@ import {
 import {
   normalizeBlogPost,
   normalizeBlogCategory,
+  normalizeBlogSidebarConfig,
+  resolveEffectiveBlogSidebar,
+  resolveSidebarBlogCategories,
   compareBlogPosts,
   isPostPubliclyVisible,
   renderBlogArticleHtml,
@@ -133,9 +136,12 @@ async function getLiveBrandConfig(env, forceRefresh = false) {
       1,
   )
 
+  const blogSidebarConfig = normalizeBlogSidebarConfig(displayRow?.blogSidebarConfig)
+
   const resolved = {
     ...brand,
     themeColor,
+    blogSidebarConfig,
     version,
   }
 
@@ -353,6 +359,104 @@ function escapeXml(str = '') {
     .replace(/'/g, '&apos;')
 }
 
+function isBlockedProbePath(pathname) {
+  const p = String(pathname || '').toLowerCase()
+  if (/\/\.(?!well-known(?:\/|$))/.test(p)) return true
+  if (
+    /\.(?:php\d*|phtml|asp|aspx|jsp|cgi|pl|bak|old|orig|save|swp|sql|sqlite|db|env|ini|conf|cfg|log|yaml|yml|toml|dist|lock|sh|bat|ps1|zip|tar|gz|tgz|rar|7z|jar|war|pem|key|crt)$/i.test(
+      p,
+    )
+  ) {
+    return true
+  }
+  if (
+    /^\/(?:wp-admin|wp-content|wp-includes|wp-login|xmlrpc|laravel|vendor|phpmyadmin|pma|adminer|cgi-bin|server-status|server-info|phpinfo|telescope|horizon|actuator|debug)(?:\/|$)/i.test(
+      p,
+    )
+  ) {
+    return true
+  }
+  return false
+}
+
+function buildSitemapXsl() {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<xsl:stylesheet version="2.0"
+  xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+  xmlns:sitemap="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+  xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <xsl:output method="html" version="1.0" encoding="UTF-8" indent="yes"/>
+  <xsl:template match="/">
+    <html lang="vi">
+      <head>
+        <meta charset="UTF-8"/>
+        <meta name="viewport" content="width=device-width, initial-scale=1"/>
+        <title>XML Sitemap — SA KITCHEN</title>
+        <style>
+          body{margin:0;padding:28px 20px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f6f8fa;color:#0f172a}
+          .wrap{max-width:1080px;margin:0 auto}
+          header{background:linear-gradient(135deg,#059669,#047857);color:#fff;padding:22px 26px;border-radius:14px;margin-bottom:20px}
+          header h1{margin:0 0 6px;font-size:20px}
+          header p{margin:0;font-size:13.5px;opacity:.9}
+          table{width:100%;border-collapse:collapse;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 4px 18px rgba(15,23,42,.06)}
+          th{text-align:left;padding:12px 14px;background:#ecfdf5;color:#065f46;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid #d1fae5}
+          td{padding:10px 14px;border-bottom:1px solid #f1f5f9;font-size:13px;word-break:break-all}
+          tr:hover td{background:#f8fafc}
+          a{color:#059669;text-decoration:none;font-weight:600}
+          a:hover{text-decoration:underline}
+          .muted{color:#64748b;white-space:nowrap}
+        </style>
+      </head>
+      <body>
+        <div class="wrap">
+          <header>
+            <h1>XML Sitemap — SA KITCHEN</h1>
+            <p>
+              <xsl:choose>
+                <xsl:when test="sitemap:sitemapindex">Sitemap Index gồm <xsl:value-of select="count(sitemap:sitemapindex/sitemap:sitemap)"/> sitemap con.</xsl:when>
+                <xsl:otherwise>Tổng cộng <xsl:value-of select="count(sitemap:urlset/sitemap:url)"/> URL chuẩn SEO đang lập chỉ mục.</xsl:otherwise>
+              </xsl:choose>
+            </p>
+          </header>
+          <xsl:choose>
+            <xsl:when test="sitemap:sitemapindex">
+              <table>
+                <thead><tr><th>Sitemap</th><th>Cập nhật</th></tr></thead>
+                <tbody>
+                  <xsl:for-each select="sitemap:sitemapindex/sitemap:sitemap">
+                    <tr>
+                      <td><a href="{sitemap:loc}"><xsl:value-of select="sitemap:loc"/></a></td>
+                      <td class="muted"><xsl:value-of select="sitemap:lastmod"/></td>
+                    </tr>
+                  </xsl:for-each>
+                </tbody>
+              </table>
+            </xsl:when>
+            <xsl:otherwise>
+              <table>
+                <thead><tr><th>URL</th><th>Ảnh</th><th>Hreflang</th><th>Ưu tiên</th><th>Cập nhật</th></tr></thead>
+                <tbody>
+                  <xsl:for-each select="sitemap:urlset/sitemap:url">
+                    <tr>
+                      <td><a href="{sitemap:loc}"><xsl:value-of select="sitemap:loc"/></a></td>
+                      <td class="muted"><xsl:value-of select="count(image:image)"/></td>
+                      <td class="muted"><xsl:value-of select="count(xhtml:link)"/></td>
+                      <td class="muted"><xsl:value-of select="sitemap:priority"/></td>
+                      <td class="muted"><xsl:value-of select="sitemap:lastmod"/></td>
+                    </tr>
+                  </xsl:for-each>
+                </tbody>
+              </table>
+            </xsl:otherwise>
+          </xsl:choose>
+        </div>
+      </body>
+    </html>
+  </xsl:template>
+</xsl:stylesheet>`
+}
+
 function buildUrlsetXmlResponse(urls = []) {
   const seenLocs = new Set()
   const uniqueUrls = []
@@ -402,6 +506,7 @@ function buildUrlsetXmlResponse(urls = []) {
 
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n` +
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n` +
     `${body}\n` +
     `</urlset>\n`
@@ -436,6 +541,7 @@ function buildSitemapIndexResponse(origin = 'https://sakitchen.shop') {
     .join('\n')
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>\n` +
     `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
     `${body}\n` +
     `</sitemapindex>\n`
@@ -647,10 +753,12 @@ function buildNoscriptBlogCategoryHtml(category, posts, brand, origin) {
   )
 }
 
-function buildNoscriptBlogPostHtml(post, brand, origin) {
+function buildNoscriptBlogPostHtml(post, brand, origin, blogData = null) {
   const cleanOrigin = String(origin || 'https://sakitchen.shop').replace(/\/+$/, '')
   const { html, tocItems } = renderBlogArticleHtml(post.Content_HTML || '', {
     maxLevel: post.TOC_Max_Level,
+    customLabels: post.TOC_Custom_Labels,
+    hiddenIds: post.TOC_Hidden_Ids,
   })
   const tocHtml =
     post.TOC_Enabled && tocItems.length > 0
@@ -676,6 +784,36 @@ function buildNoscriptBlogPostHtml(post, brand, origin) {
       : ''
   const authorHtml = `<section><h2>Tác giả: ${escapeHtml(post.Author || brand.siteName)}</h2>${post.Author_Role ? `<p>${escapeHtml(post.Author_Role)}</p>` : ''}${post.Author_Bio ? `<p>${escapeHtml(post.Author_Bio)}</p>` : ''}</section>`
 
+  // Semantic <aside> mirroring BlogDetail right sidebar for SEO internal linking (Featured + Categories)
+  const sbCfg = normalizeBlogSidebarConfig(brand?.blogSidebarConfig)
+  const effectiveSb = resolveEffectiveBlogSidebar(post, blogData?.posts || [], sbCfg)
+  const featuredAsideHtml = effectiveSb.featured.visible
+    ? `<section><h2>${escapeHtml(effectiveSb.featured.title)}</h2><ul>${effectiveSb.featured.items
+        .map(
+          (fp) =>
+            `<li><a href="${escapeHtml(`${cleanOrigin}/blog/${encodeURIComponent(fp.Slug)}`)}">${escapeHtml(fp.Title)}</a></li>`,
+        )
+        .join('')}</ul></section>`
+    : ''
+  const resolvedBlogCats = resolveSidebarBlogCategories(
+    effectiveSb.categories,
+    blogData?.categories || [],
+    blogData?.posts || [],
+  )
+  const categoriesAsideHtml =
+    effectiveSb.enabled && effectiveSb.categories.visible && resolvedBlogCats.length
+      ? `<section><h2>${escapeHtml(effectiveSb.categories.title)}</h2><ul>${resolvedBlogCats
+          .map(
+            (c) =>
+              `<li><a href="${escapeHtml(`${cleanOrigin}/blog/danh-muc/${encodeURIComponent(c.Slug)}`)}">${escapeHtml(c.Name)}</a></li>`,
+          )
+          .join('')}</ul></section>`
+      : ''
+  const asideHtml =
+    effectiveSb.enabled && (featuredAsideHtml || categoriesAsideHtml)
+      ? `<aside aria-label="Bài viết nổi bật và chuyên mục">${featuredAsideHtml}${categoriesAsideHtml}</aside>`
+      : ''
+
   return (
     `<noscript id="sa-ssr-blog-post">` +
     `<article>` +
@@ -695,6 +833,7 @@ function buildNoscriptBlogPostHtml(post, brand, origin) {
     refsHtml +
     authorHtml +
     `</article>` +
+    asideHtml +
     `</noscript>`
   )
 }
@@ -1222,6 +1361,28 @@ async function handleRequest(request, env, ctx) {
         headers: {
           'Content-Type': 'text/plain; charset=utf-8',
           'Cache-Control': 'public, max-age=300',
+        },
+      })
+    }
+
+    // Early 404 for exploit/scanner probes (.env, .php, .git, wp-*, *.bak) — zero Firebase reads
+    if (isBlockedProbePath(pathname)) {
+      return new Response('Not Found', {
+        status: 404,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      })
+    }
+
+    if (pathname === '/sitemap.xsl') {
+      return new Response(buildSitemapXsl(), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/xml; charset=utf-8',
+          'Cache-Control': 'public, max-age=86400',
         },
       })
     }
@@ -1819,7 +1980,7 @@ async function handleRequest(request, env, ctx) {
                 articleModifiedTime: modifiedIso,
                 image: post.Featured_Image ? toShareImageAssetUrl(post.Featured_Image) : '',
                 jsonLd: buildBlogJsonLd(post, brand, url.origin),
-                noscriptHtml: buildNoscriptBlogPostHtml(post, brand, url.origin),
+                noscriptHtml: buildNoscriptBlogPostHtml(post, brand, url.origin, blogData),
               }),
             )
           }

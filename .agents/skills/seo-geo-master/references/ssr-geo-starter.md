@@ -328,6 +328,8 @@ Sitemap: https://{{DOMAIN}}/sitemap_index.xml
   - `https://{{DOMAIN}}/category-sitemap.xml` (`/blog/danh-muc/:slug`)
   - `https://{{DOMAIN}}/post-sitemap.xml` (`/blog/:slug`, kèm `<lastmod>` và `<image:image>`)
 - Header chuẩn: `Content-Type: application/xml; charset=utf-8` và chỉ đưa các bài có `Status === "published"` và `Robots` không chứa `noindex`.
+- **Sitemap XSL (`/sitemap.xsl`):** Thêm dòng `<?xml-stylesheet type="text/xsl" href="/sitemap.xsl"?>` để mở sitemap trên trình duyệt hiển thị thành bảng sạch đẹp (giống Yoast/Rank Math) mà không ảnh hưởng Googlebot đọc XML.
+- **Chặn sớm Scanner / Exploit Probes (`isBlockedProbePath`):** Ở đầu Worker (trước khi fetch Firebase/Supabase), chặn ngay các đường dẫn dò lỗi phổ biến (`.env`, `.php`, `.git`, `.bak`, `wp-admin`, `wp-login`, `xmlrpc`, `phpmyadmin`, `*.sql`, `*.zip`) bằng `404 text/plain` + `X-Robots-Tag: noindex, nofollow` để tiết kiệm quota DB và tránh Soft 404.
 
 ### 4.1. Dynamic `/robots.txt` & Chống rò rỉ Domain Staging (`*.workers.dev`, `*.pages.dev`, `*.vercel.app`)
 - Nên sinh `/robots.txt` **động từ Worker** theo `origin` chính thức (`Sitemap: ${origin}/sitemap_index.xml`) để không bao giờ dính cứng URL staging `*.workers.dev`.

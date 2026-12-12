@@ -26,6 +26,7 @@ import {
   stripFeedCaptionToPlainText,
   compareFeedPosts,
 } from '@/utils/feedCaption.js'
+import SiteFooter from '@/components/SiteFooter.vue'
 
 const SA_THEME_MODE_KEY = 'SA_THEME_MODE'
 const REACTION_STORAGE_KEY = 'SA_FEED_REACTIONS_V1'
@@ -1699,6 +1700,9 @@ onUnmounted(() => {
         </aside>
       </div>
     </main>
+
+    <!-- SHARED 3-COLUMN SITE FOOTER -->
+    <SiteFooter :brand="brand" max-width="1260px" current-section="feed" />
 
     <!-- MOBILE CHECK SCAM BOTTOM SHEET -->
     <Teleport to="body">

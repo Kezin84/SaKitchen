@@ -1,20 +1,40 @@
 <script setup>
-import { ref, computed, onMounted, onActivated, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onActivated, onUnmounted } from 'vue'
 import BlogTipTapEditor from '@/components/BlogTipTapEditor.vue'
 import { getOneSheet, dispatchAction } from '@/config/api'
 import { uploadImageToCloudinary } from '@/utils/imageUpload.js'
-import { resolveBrandAssets } from '@/utils/brandAssets.js'
+import { resolveBrandAssets, toOptimizedImageUrl } from '@/utils/brandAssets.js'
 import {
   DEFAULT_TOC_TITLE,
+  DEFAULT_TOC_COUNT_LABEL,
+  DEFAULT_SIDEBAR_FEATURED_TITLE,
+  DEFAULT_SIDEBAR_MENU_TITLE,
+  DEFAULT_SIDEBAR_MENU_CTA_TEXT,
+  DEFAULT_SIDEBAR_MENU_CTA_SUB,
+  DEFAULT_SIDEBAR_CATEGORIES_TITLE,
+  DEFAULT_SIDEBAR_MINI_TOC_TITLE,
+  formatTocCountBadge,
   slugifyVi,
   normalizeBlogPost,
   normalizeBlogCategory,
+  normalizeBlogSidebarConfig,
+  normalizePostSidebarOverride,
+  resolveSidebarFeaturedPosts,
+  resolveEffectiveBlogSidebar,
+  resolveSidebarBlogCategories,
+  normalizeTocHiddenIds,
+  isPostPubliclyVisible,
   compareBlogPosts,
   extractTocAndInjectHeadingIds,
   analyzePostSeo,
   buildAutoExcerpt,
   parseTags,
 } from '@/utils/blogSeo.js'
+import {
+  isProductPubliclyVisible,
+  buildCatalogCategories,
+  getCatalogItemImages,
+} from '@/utils/catalogSeo.js'
 
 const loading = ref(true)
 const saving = ref(false)
@@ -24,6 +44,8 @@ const blogDragId = ref('')
 const blogDragOverId = ref('')
 const posts = ref([])
 const categories = ref([])
+const menuDishes = ref([])
+const displayConfigRaw = ref(null)
 const brand = ref(resolveBrandAssets(null, 'SA KITCHEN'))
 
 // View mode: 'list' | 'categories' | 'editor'
@@ -73,6 +95,14 @@ function createEmptyForm() {
     TOC_Max_Level: 3,
     TOC_Default_Open: true,
     TOC_Title: DEFAULT_TOC_TITLE,
+    TOC_Count_Label: DEFAULT_TOC_COUNT_LABEL,
+    TOC_Show_Count: true,
+    TOC_Custom_Labels: {},
+    TOC_Hidden_Ids: [],
+    Sidebar_Featured_Mode: 'global',
+    Sidebar_Featured_Title: '',
+    Sidebar_Featured_Ids: [],
+    Sidebar_Override: normalizePostSidebarOverride({}),
     Pinned: false,
     Sort_order: 0,
     Created_at: 0,
@@ -115,6 +145,15 @@ function snapshotFormState(f) {
     TOC_Max_Level: f.TOC_Max_Level,
     TOC_Default_Open: f.TOC_Default_Open,
     TOC_Title: f.TOC_Title,
+    TOC_Count_Label: f.TOC_Count_Label,
+    TOC_Show_Count: Boolean(f.TOC_Show_Count),
+    TOC_Custom_Labels:
+      f.TOC_Custom_Labels && typeof f.TOC_Custom_Labels === 'object' ? f.TOC_Custom_Labels : {},
+    TOC_Hidden_Ids: Array.isArray(f.TOC_Hidden_Ids) ? f.TOC_Hidden_Ids : [],
+    Sidebar_Featured_Mode: f.Sidebar_Featured_Mode || 'global',
+    Sidebar_Featured_Title: String(f.Sidebar_Featured_Title || ''),
+    Sidebar_Featured_Ids: Array.isArray(f.Sidebar_Featured_Ids) ? f.Sidebar_Featured_Ids : [],
+    Sidebar_Override: normalizePostSidebarOverride(f),
     Pinned: Boolean(f.Pinned),
   })
 }
@@ -148,16 +187,25 @@ const catForm = ref({ ID: '', Name: '', Slug: '', Description: '', Order: 0 })
 const catAutoSlug = ref(true)
 const catSaving = ref(false)
 
+// Global Blog Sidebar config tab state
+const sidebarForm = ref(normalizeBlogSidebarConfig(null))
+const sidebarSaving = ref(false)
+const globalSidebarPostSearch = ref('')
+const postSidebarSearch = ref('')
+const postMenuSearch = ref('')
+
 /* =========================================================
  * DATA LOADING
  * ========================================================= */
 async function loadBlogCmsData() {
   loading.value = true
   try {
-    const [postsRes, catsRes, logoRes] = await Promise.all([
+    const [postsRes, catsRes, logoRes, displayRes, dishesRes] = await Promise.all([
       getOneSheet('blog_posts'),
       getOneSheet('blog_categories'),
       getOneSheet('logo'),
+      getOneSheet('display_config').catch(() => ({ data: [] })),
+      getOneSheet('hang_hoa').catch(() => ({ data: [] })),
     ])
     posts.value = (postsRes?.data || [])
       .map((row) => normalizeBlogPost(row))
@@ -165,8 +213,15 @@ async function loadBlogCmsData() {
     categories.value = (catsRes?.data || [])
       .map((row) => normalizeBlogCategory(row))
       .sort((a, b) => a.Order - b.Order || a.Name.localeCompare(b.Name))
+    menuDishes.value = (dishesRes?.data || []).filter((m) => isProductPubliclyVisible(m))
     const logoRow = logoRes?.data?.[0] || null
     brand.value = resolveBrandAssets(logoRow, 'SA KITCHEN')
+    const displayRow =
+      (displayRes?.data || []).find((r) => r.ID === 'main' || r.ID === 'DEFAULT') ||
+      displayRes?.data?.[0] ||
+      null
+    displayConfigRaw.value = displayRow
+    sidebarForm.value = normalizeBlogSidebarConfig(displayRow?.blogSidebarConfig)
   } catch (err) {
     console.error('loadBlogCmsData error:', err)
     showToast('Không tải được dữ liệu bài viết. Kiểm tra kết nối Firebase Rules!', 'error', 4500)
@@ -400,9 +455,608 @@ function onBlogDragEnd() {
 const liveTocResult = computed(() =>
   extractTocAndInjectHeadingIds(form.value.Content_HTML || '', {
     maxLevel: form.value.TOC_Max_Level,
+    customLabels: form.value.TOC_Custom_Labels,
+    hiddenIds: form.value.TOC_Hidden_Ids,
   }),
 )
 const liveTocItems = computed(() => liveTocResult.value.tocItems)
+const liveAllTocItems = computed(() => liveTocResult.value.allTocItems)
+const liveTocPreviewTitle = computed(
+  () => String(form.value.TOC_Title || '').trim() || DEFAULT_TOC_TITLE,
+)
+const liveTocCountText = computed(() =>
+  formatTocCountBadge(
+    liveTocItems.value.length,
+    form.value.TOC_Count_Label,
+    form.value.TOC_Show_Count,
+  ),
+)
+const hasTocCustomizations = computed(() =>
+  liveAllTocItems.value.some((item) => Boolean(item.customText) || item.hidden),
+)
+
+const tocTitleSuggestions = computed(() => {
+  const list = []
+  const kw = String(form.value.Focus_Keyword || '').trim()
+  const rawTitle = String(form.value.Title || '').trim()
+  if (kw) {
+    const capKw = kw.charAt(0).toUpperCase() + kw.slice(1)
+    list.push({ label: `Nội dung: ${capKw}`, value: `Nội dung chính: ${capKw}` })
+    list.push({ label: `Mục lục ${kw}`, value: `Mục lục ${kw}` })
+  }
+  if (rawTitle) {
+    const shortTitle =
+      rawTitle.split(/[—–|:-]/)[0].trim().slice(0, 44) || rawTitle.slice(0, 44)
+    if (shortTitle && (!kw || shortTitle.toLowerCase() !== kw.toLowerCase())) {
+      list.push({ label: 'Theo tiêu đề bài', value: `Nội dung chính: ${shortTitle}` })
+    }
+  }
+  list.push({ label: 'Nội dung chính', value: 'Nội dung chính bài viết' })
+  list.push({ label: 'Mặc định', value: DEFAULT_TOC_TITLE })
+  return list
+})
+
+const tocInputRefs = new Map()
+function setTocInputRef(id, el) {
+  if (el) tocInputRefs.set(id, el)
+  else tocInputRefs.delete(id)
+}
+
+function getCustomTocLabel(id) {
+  const map = form.value.TOC_Custom_Labels
+  if (!map || typeof map !== 'object') return ''
+  return String(map[id] ?? '')
+}
+
+function setCustomTocLabel(id, value) {
+  const next = { ...form.value.TOC_Custom_Labels }
+  if (String(value || '').trim()) {
+    next[id] = String(value)
+  } else {
+    delete next[id]
+  }
+  form.value.TOC_Custom_Labels = next
+}
+
+function clearCustomTocLabel(id) {
+  const next = { ...form.value.TOC_Custom_Labels }
+  delete next[id]
+  form.value.TOC_Custom_Labels = next
+}
+
+function copyOriginalToTocInput(item) {
+  if (!item || item.hidden) return
+  setCustomTocLabel(item.id, item.originalText)
+  nextTick(() => {
+    const inputEl = tocInputRefs.get(item.id)
+    if (inputEl && typeof inputEl.focus === 'function') {
+      inputEl.focus()
+      if (typeof inputEl.select === 'function') inputEl.select()
+    }
+  })
+}
+
+function toggleTocItemHidden(id) {
+  const current = Array.isArray(form.value.TOC_Hidden_Ids) ? [...form.value.TOC_Hidden_Ids] : []
+  const idx = current.indexOf(id)
+  if (idx >= 0) current.splice(idx, 1)
+  else current.push(id)
+  form.value.TOC_Hidden_Ids = current
+}
+
+function resetAllTocCustomizations() {
+  form.value.TOC_Custom_Labels = {}
+  form.value.TOC_Hidden_Ids = []
+}
+
+/* =========================================================
+ * BLOG SIDEBAR CONFIG & FEATURED POST PICKERS (GLOBAL + PER-POST)
+ * ========================================================= */
+const publishedPostsPool = computed(() => posts.value.filter((p) => isPostPubliclyVisible(p)))
+
+const allMenuCategoriesPool = computed(() => {
+  if (!menuDishes.value.length) return []
+  return buildCatalogCategories(menuDishes.value, displayConfigRaw.value, 'vi')
+    .filter((c) => !c.isSale && c.count > 0)
+    .map((c) => ({
+      viKey: c.viKey,
+      label: c.label,
+      count: c.count,
+      thumb: (c.items || []).map((m) => getCatalogItemImages(m)[0]).find(Boolean) || '',
+    }))
+})
+
+const globalPreviewMenuCats = computed(() =>
+  allMenuCategoriesPool.value.slice(0, Number(sidebarForm.value.menuMaxCount) || 6),
+)
+
+const allBlogCategoriesPool = computed(() => {
+  const countMap = new Map()
+  for (const p of publishedPostsPool.value) {
+    if (!p.Category_Slug) continue
+    countMap.set(p.Category_Slug, (countMap.get(p.Category_Slug) || 0) + 1)
+  }
+  return categories.value
+    .filter((c) => c.Slug)
+    .map((c) => ({
+      Slug: c.Slug,
+      Name: c.Name || c.Slug,
+      count: countMap.get(c.Slug) || 0,
+    }))
+})
+
+function buildBlogCategoryEditorRows(source, pickedSlugs, customLabels) {
+  const pool = allBlogCategoriesPool.value
+  const labelMap = customLabels && typeof customLabels === 'object' ? customLabels : {}
+  const bySlug = new Map(pool.map((c) => [c.Slug, c]))
+
+  if (source === 'manual') {
+    const cleanSlugs = normalizeTocHiddenIds(pickedSlugs).filter((s) => bySlug.has(s))
+    const pickedSet = new Set(cleanSlugs)
+    const visibleRows = cleanSlugs.map((slug) => {
+      const cat = bySlug.get(slug)
+      return {
+        Slug: cat.Slug,
+        originalName: cat.Name,
+        customLabel: String(labelMap[cat.Slug] || ''),
+        count: cat.count,
+        visible: true,
+      }
+    })
+    const hiddenRows = pool
+      .filter((c) => !pickedSet.has(c.Slug))
+      .map((cat) => ({
+        Slug: cat.Slug,
+        originalName: cat.Name,
+        customLabel: String(labelMap[cat.Slug] || ''),
+        count: cat.count,
+        visible: false,
+      }))
+    return [...visibleRows, ...hiddenRows]
+  }
+
+  const activeRows = pool
+    .filter((c) => c.count > 0)
+    .map((cat) => ({
+      Slug: cat.Slug,
+      originalName: cat.Name,
+      customLabel: String(labelMap[cat.Slug] || ''),
+      count: cat.count,
+      visible: true,
+    }))
+  const zeroRows = pool
+    .filter((c) => c.count <= 0)
+    .map((cat) => ({
+      Slug: cat.Slug,
+      originalName: cat.Name,
+      customLabel: String(labelMap[cat.Slug] || ''),
+      count: cat.count,
+      visible: false,
+    }))
+  return [...activeRows, ...zeroRows]
+}
+
+const globalCategoryEditorRows = computed(() =>
+  buildBlogCategoryEditorRows(
+    sidebarForm.value.categoriesMode,
+    sidebarForm.value.categorySlugs,
+    sidebarForm.value.categoryLabels,
+  ),
+)
+
+const globalVisibleCategoryCount = computed(
+  () => globalCategoryEditorRows.value.filter((r) => r.visible).length,
+)
+
+const hasGlobalCategoryCustomizations = computed(
+  () =>
+    sidebarForm.value.categoriesMode === 'manual' ||
+    Object.keys(sidebarForm.value.categoryLabels || {}).length > 0,
+)
+
+const globalPreviewBlogCats = computed(() =>
+  resolveSidebarBlogCategories(
+    {
+      visible: Boolean(sidebarForm.value.enabled && sidebarForm.value.showCategories),
+      source: sidebarForm.value.categoriesMode,
+      categorySlugs: sidebarForm.value.categorySlugs,
+      customLabels: sidebarForm.value.categoryLabels,
+    },
+    categories.value,
+    posts.value,
+  ),
+)
+
+function toggleGlobalSidebarCategory(slug) {
+  const visibleSlugs = globalCategoryEditorRows.value.filter((r) => r.visible).map((r) => r.Slug)
+  const idx = visibleSlugs.indexOf(slug)
+  if (idx >= 0) visibleSlugs.splice(idx, 1)
+  else visibleSlugs.push(slug)
+  sidebarForm.value.categoriesMode = 'manual'
+  sidebarForm.value.categorySlugs = visibleSlugs
+}
+
+function moveGlobalSidebarCategory(slug, delta) {
+  const visibleSlugs = globalCategoryEditorRows.value.filter((r) => r.visible).map((r) => r.Slug)
+  const idx = visibleSlugs.indexOf(slug)
+  const target = idx + delta
+  if (idx < 0 || target < 0 || target >= visibleSlugs.length) return
+  const [moved] = visibleSlugs.splice(idx, 1)
+  visibleSlugs.splice(target, 0, moved)
+  sidebarForm.value.categoriesMode = 'manual'
+  sidebarForm.value.categorySlugs = visibleSlugs
+}
+
+function setGlobalSidebarCategoryLabel(slug, val) {
+  const next = { ...sidebarForm.value.categoryLabels }
+  if (String(val || '').trim()) next[slug] = String(val)
+  else delete next[slug]
+  sidebarForm.value.categoryLabels = next
+}
+
+function resetGlobalSidebarCategories() {
+  sidebarForm.value.categoriesMode = 'auto'
+  sidebarForm.value.categorySlugs = []
+  sidebarForm.value.categoryLabels = {}
+}
+
+const globalSelectedFeaturedPosts = computed(() => {
+  const byId = new Map(posts.value.map((p) => [p.ID, p]))
+  return (sidebarForm.value.featuredPostIds || []).map((id) => byId.get(id)).filter(Boolean)
+})
+
+const globalPickerCandidates = computed(() => {
+  const pickedSet = new Set(sidebarForm.value.featuredPostIds || [])
+  const q = globalSidebarPostSearch.value.trim().toLowerCase()
+  return publishedPostsPool.value
+    .filter((p) => !pickedSet.has(p.ID))
+    .filter((p) => {
+      if (!q) return true
+      return `${p.Title} ${p.Category_Name} ${p.Slug}`.toLowerCase().includes(q)
+    })
+    .slice(0, 12)
+})
+
+const globalSidebarPreview = computed(() =>
+  resolveSidebarFeaturedPosts(null, posts.value, sidebarForm.value),
+)
+
+function addGlobalFeaturedPost(postId) {
+  if (!postId) return
+  const cur = Array.isArray(sidebarForm.value.featuredPostIds)
+    ? [...sidebarForm.value.featuredPostIds]
+    : []
+  if (cur.includes(postId)) return
+  cur.push(postId)
+  sidebarForm.value.featuredPostIds = cur
+}
+
+function removeGlobalFeaturedPost(postId) {
+  sidebarForm.value.featuredPostIds = (sidebarForm.value.featuredPostIds || []).filter(
+    (id) => id !== postId,
+  )
+}
+
+function moveGlobalFeaturedPost(idx, delta) {
+  const list = [...(sidebarForm.value.featuredPostIds || [])]
+  const nextIdx = idx + delta
+  if (nextIdx < 0 || nextIdx >= list.length) return
+  const [moved] = list.splice(idx, 1)
+  list.splice(nextIdx, 0, moved)
+  sidebarForm.value.featuredPostIds = list
+}
+
+async function saveSidebarConfig() {
+  sidebarSaving.value = true
+  try {
+    const res = await dispatchAction({
+      action: 'saveBlogSidebarConfig',
+      data: { ...sidebarForm.value },
+    })
+    if (!res?.success) throw new Error(res?.message || 'Lưu cấu hình Sidebar thất bại')
+    sidebarForm.value = normalizeBlogSidebarConfig(res.data || sidebarForm.value)
+    showToast('Đã lưu cấu hình Sidebar cho trang đọc Blog!')
+  } catch (err) {
+    showToast(err?.message || 'Lưu cấu hình Sidebar thất bại', 'error', 4200)
+  } finally {
+    sidebarSaving.value = false
+  }
+}
+
+function resetSidebarConfigDefaults() {
+  sidebarForm.value = normalizeBlogSidebarConfig(null)
+  showToast('Đã khôi phục mặc định (bấm Lưu cấu hình Sidebar để áp dụng)')
+}
+
+// Per-post 4-block Sidebar Override + Live Visual Preview helpers
+const postSidebarOv = computed(() => normalizePostSidebarOverride(form.value))
+
+const effectivePostSidebar = computed(() =>
+  resolveEffectiveBlogSidebar(form.value, posts.value, sidebarForm.value),
+)
+
+function clonePostSidebarOverride() {
+  const cur = normalizePostSidebarOverride(form.value)
+  return {
+    layout: cur.layout,
+    featured: { ...cur.featured, postIds: [...cur.featured.postIds] },
+    menu: { ...cur.menu, itemKeys: [...cur.menu.itemKeys] },
+    categories: {
+      ...cur.categories,
+      categorySlugs: [...cur.categories.categorySlugs],
+      customLabels: { ...cur.categories.customLabels },
+    },
+    miniToc: { ...cur.miniToc },
+  }
+}
+
+function commitPostSidebarOverride(nextOv) {
+  form.value.Sidebar_Override = nextOv
+  if (nextOv.featured.mode === 'hidden') {
+    form.value.Sidebar_Featured_Mode = 'hidden'
+    form.value.Sidebar_Featured_Title = ''
+    form.value.Sidebar_Featured_Ids = []
+  } else if (nextOv.featured.mode === 'custom') {
+    form.value.Sidebar_Featured_Mode = nextOv.featured.source === 'manual' ? 'manual' : 'auto'
+    form.value.Sidebar_Featured_Title = nextOv.featured.title || ''
+    form.value.Sidebar_Featured_Ids =
+      nextOv.featured.source === 'manual' ? [...nextOv.featured.postIds] : []
+  } else {
+    form.value.Sidebar_Featured_Mode = 'global'
+    form.value.Sidebar_Featured_Title = ''
+    form.value.Sidebar_Featured_Ids = []
+  }
+}
+
+function setPostSidebarLayout(val) {
+  const next = clonePostSidebarOverride()
+  next.layout = val === 'show' || val === 'hide' ? val : 'global'
+  commitPostSidebarOverride(next)
+}
+
+function setPostSidebarBlockMode(blockKey, modeVal) {
+  const next = clonePostSidebarOverride()
+  if (!next[blockKey]) return
+  next[blockKey].mode = modeVal === 'custom' || modeVal === 'hidden' ? modeVal : 'global'
+  commitPostSidebarOverride(next)
+}
+
+function updatePostSidebarBlock(blockKey, patch) {
+  const next = clonePostSidebarOverride()
+  if (!next[blockKey]) return
+  next[blockKey] = { ...next[blockKey], ...patch }
+  commitPostSidebarOverride(next)
+}
+
+function resetPostSidebarToGlobal() {
+  commitPostSidebarOverride(normalizePostSidebarOverride({}))
+}
+
+const postFeaturedRowSummary = computed(() => {
+  const f = postSidebarOv.value.featured
+  if (f.mode === 'hidden') return 'Đang ẩn riêng ở bài này'
+  if (f.mode === 'custom') {
+    const title = f.title || sidebarForm.value.featuredTitle
+    return f.source === 'manual'
+      ? `Tùy chỉnh: "${title}" · Tự chọn (${f.postIds.length} bài)`
+      : `Tùy chỉnh: "${title}" · Tự động (${f.maxCount || sidebarForm.value.featuredMaxCount} bài)`
+  }
+  if (!sidebarForm.value.showFeatured) return 'Theo chung: Đang ẩn'
+  return `Theo chung: "${sidebarForm.value.featuredTitle}" · ${
+    sidebarForm.value.featuredMode === 'manual'
+      ? `Tự chọn (${sidebarForm.value.featuredPostIds.length} bài)`
+      : `Tự động (${sidebarForm.value.featuredMaxCount} bài)`
+  }`
+})
+
+const postMenuRowSummary = computed(() => {
+  const m = postSidebarOv.value.menu
+  if (m.mode === 'hidden') return 'Đang ẩn riêng ở bài này'
+  if (m.mode === 'custom') {
+    const title = m.title || sidebarForm.value.menuTitle
+    return m.source === 'manual'
+      ? `Tùy chỉnh: "${title}" · Tự chọn (${m.itemKeys.length} nhóm món)`
+      : `Tùy chỉnh: "${title}" · Tự động (${m.maxCount || sidebarForm.value.menuMaxCount} nhóm)`
+  }
+  if (!sidebarForm.value.showMenu) return 'Theo chung: Đang ẩn'
+  return `Theo chung: "${sidebarForm.value.menuTitle}" (${sidebarForm.value.menuMaxCount} nhóm)`
+})
+
+const postCategoriesRowSummary = computed(() => {
+  const c = postSidebarOv.value.categories
+  if (c.mode === 'hidden') return 'Đang ẩn riêng ở bài này'
+  if (c.mode === 'custom') {
+    const title = c.title || sidebarForm.value.categoriesTitle
+    if (c.source === 'manual') {
+      return `Tùy chỉnh: "${title}" · ${c.categorySlugs.length}/${allBlogCategoriesPool.value.length} chuyên mục`
+    }
+    const renamed = Object.keys(c.customLabels || {}).length
+    return renamed > 0
+      ? `Tùy chỉnh: "${title}" · Đổi tên ${renamed} mục`
+      : `Tùy chỉnh: "${title}" · Tự động`
+  }
+  return sidebarForm.value.showCategories
+    ? `Theo chung: "${sidebarForm.value.categoriesTitle}"${
+        sidebarForm.value.categoriesMode === 'manual'
+          ? ` (${sidebarForm.value.categorySlugs.length} mục)`
+          : ''
+      }`
+    : 'Theo chung: Đang ẩn'
+})
+
+// Per-post Blog Categories checklist & rename helpers
+const postCategoryEditorRows = computed(() =>
+  buildBlogCategoryEditorRows(
+    postSidebarOv.value.categories.source,
+    postSidebarOv.value.categories.categorySlugs,
+    postSidebarOv.value.categories.customLabels,
+  ),
+)
+
+const postVisibleCategoryCount = computed(
+  () => postCategoryEditorRows.value.filter((r) => r.visible).length,
+)
+
+const hasPostCategoryCustomizations = computed(
+  () =>
+    postSidebarOv.value.categories.source === 'manual' ||
+    Object.keys(postSidebarOv.value.categories.customLabels || {}).length > 0,
+)
+
+function togglePostSidebarCategory(slug) {
+  const visibleSlugs = postCategoryEditorRows.value.filter((r) => r.visible).map((r) => r.Slug)
+  const idx = visibleSlugs.indexOf(slug)
+  if (idx >= 0) visibleSlugs.splice(idx, 1)
+  else visibleSlugs.push(slug)
+  updatePostSidebarBlock('categories', { source: 'manual', categorySlugs: visibleSlugs })
+}
+
+function movePostSidebarCategory(slug, delta) {
+  const visibleSlugs = postCategoryEditorRows.value.filter((r) => r.visible).map((r) => r.Slug)
+  const idx = visibleSlugs.indexOf(slug)
+  const target = idx + delta
+  if (idx < 0 || target < 0 || target >= visibleSlugs.length) return
+  const [moved] = visibleSlugs.splice(idx, 1)
+  visibleSlugs.splice(target, 0, moved)
+  updatePostSidebarBlock('categories', { source: 'manual', categorySlugs: visibleSlugs })
+}
+
+function setPostSidebarCategoryLabel(slug, val) {
+  const next = { ...postSidebarOv.value.categories.customLabels }
+  if (String(val || '').trim()) next[slug] = String(val)
+  else delete next[slug]
+  updatePostSidebarBlock('categories', { customLabels: next })
+}
+
+function resetPostSidebarCategories() {
+  updatePostSidebarBlock('categories', { source: 'auto', categorySlugs: [], customLabels: {} })
+}
+
+const postMiniTocRowSummary = computed(() => {
+  const t = postSidebarOv.value.miniToc
+  if (t.mode === 'hidden') return 'Đang ẩn riêng ở bài này'
+  if (t.mode === 'custom') return `Tùy chỉnh: "${t.title || sidebarForm.value.miniTocTitle}"`
+  return sidebarForm.value.showMiniToc
+    ? `Theo chung: "${sidebarForm.value.miniTocTitle}"`
+    : 'Theo chung: Đang ẩn'
+})
+
+// Per-post featured posts manual picker helpers
+const postSelectedFeaturedPosts = computed(() => {
+  const byId = new Map(posts.value.map((p) => [p.ID, p]))
+  return postSidebarOv.value.featured.postIds
+    .filter((id) => !form.value.ID || id !== form.value.ID)
+    .map((id) => byId.get(id))
+    .filter(Boolean)
+})
+
+const postPickerCandidates = computed(() => {
+  const pickedSet = new Set(postSidebarOv.value.featured.postIds)
+  const q = postSidebarSearch.value.trim().toLowerCase()
+  return publishedPostsPool.value
+    .filter((p) => p.ID !== form.value.ID && !pickedSet.has(p.ID))
+    .filter((p) => {
+      if (!q) return true
+      return `${p.Title} ${p.Category_Name} ${p.Slug}`.toLowerCase().includes(q)
+    })
+    .slice(0, 8)
+})
+
+function addPostFeaturedPost(postId) {
+  if (!postId || postId === form.value.ID) return
+  const cur = [...postSidebarOv.value.featured.postIds]
+  if (cur.includes(postId)) return
+  cur.push(postId)
+  updatePostSidebarBlock('featured', { postIds: cur })
+}
+
+function removePostFeaturedPost(postId) {
+  updatePostSidebarBlock('featured', {
+    postIds: postSidebarOv.value.featured.postIds.filter((id) => id !== postId),
+  })
+}
+
+function movePostFeaturedPost(idx, delta) {
+  const list = [...postSidebarOv.value.featured.postIds]
+  const nextIdx = idx + delta
+  if (nextIdx < 0 || nextIdx >= list.length) return
+  const [moved] = list.splice(idx, 1)
+  list.splice(nextIdx, 0, moved)
+  updatePostSidebarBlock('featured', { postIds: list })
+}
+
+// Per-post Menu Category manual picker helpers
+const postSelectedMenuCats = computed(() => {
+  const byKey = new Map(allMenuCategoriesPool.value.map((c) => [c.viKey, c]))
+  return postSidebarOv.value.menu.itemKeys.map((k) => byKey.get(k)).filter(Boolean)
+})
+
+const postMenuCandidates = computed(() => {
+  const pickedSet = new Set(postSidebarOv.value.menu.itemKeys)
+  const q = postMenuSearch.value.trim().toLowerCase()
+  return allMenuCategoriesPool.value
+    .filter((c) => !pickedSet.has(c.viKey))
+    .filter((c) => !q || `${c.label} ${c.viKey}`.toLowerCase().includes(q))
+    .slice(0, 10)
+})
+
+function addPostMenuCat(viKey) {
+  if (!viKey) return
+  const cur = [...postSidebarOv.value.menu.itemKeys]
+  if (cur.includes(viKey)) return
+  cur.push(viKey)
+  updatePostSidebarBlock('menu', { itemKeys: cur })
+}
+
+function removePostMenuCat(viKey) {
+  updatePostSidebarBlock('menu', {
+    itemKeys: postSidebarOv.value.menu.itemKeys.filter((k) => k !== viKey),
+  })
+}
+
+function movePostMenuCat(idx, delta) {
+  const list = [...postSidebarOv.value.menu.itemKeys]
+  const nextIdx = idx + delta
+  if (nextIdx < 0 || nextIdx >= list.length) return
+  const [moved] = list.splice(idx, 1)
+  list.splice(nextIdx, 0, moved)
+  updatePostSidebarBlock('menu', { itemKeys: list })
+}
+
+// Live Visual Preview computeds for per-post Sidebar
+const postPreviewMenuCats = computed(() => {
+  const m = effectivePostSidebar.value.menu
+  if (!m.visible) return []
+  if (m.source === 'manual' && m.itemKeys.length > 0) {
+    const byKey = new Map(allMenuCategoriesPool.value.map((c) => [c.viKey, c]))
+    const picked = m.itemKeys.map((k) => byKey.get(k)).filter(Boolean)
+    if (picked.length > 0) return picked
+  }
+  return allMenuCategoriesPool.value.slice(0, m.maxCount)
+})
+
+const postPreviewBlogCats = computed(() =>
+  resolveSidebarBlogCategories(effectivePostSidebar.value.categories, categories.value, posts.value),
+)
+
+const postPreviewShowMiniToc = computed(() =>
+  Boolean(
+    effectivePostSidebar.value.enabled &&
+      effectivePostSidebar.value.miniToc.visible &&
+      form.value.TOC_Enabled &&
+      liveTocItems.value.length > 0,
+  ),
+)
+
+const postPreviewHasAnyWidget = computed(() =>
+  Boolean(
+    effectivePostSidebar.value.enabled &&
+      (effectivePostSidebar.value.featured.visible ||
+        effectivePostSidebar.value.menu.visible ||
+        (effectivePostSidebar.value.categories.visible && postPreviewBlogCats.value.length > 0) ||
+        postPreviewShowMiniToc.value),
+  ),
+)
 
 // Live Yoast / Rank Math SEO analysis
 const liveSeo = computed(() => analyzePostSeo(form.value))
@@ -489,6 +1143,14 @@ function editPost(post) {
     TOC_Max_Level: norm.TOC_Max_Level,
     TOC_Default_Open: norm.TOC_Default_Open,
     TOC_Title: norm.TOC_Title,
+    TOC_Count_Label: norm.TOC_Count_Label,
+    TOC_Show_Count: norm.TOC_Show_Count,
+    TOC_Custom_Labels: { ...norm.TOC_Custom_Labels },
+    TOC_Hidden_Ids: [...norm.TOC_Hidden_Ids],
+    Sidebar_Featured_Mode: norm.Sidebar_Featured_Mode,
+    Sidebar_Featured_Title: norm.Sidebar_Featured_Title,
+    Sidebar_Featured_Ids: [...norm.Sidebar_Featured_Ids],
+    Sidebar_Override: normalizePostSidebarOverride(norm),
     Pinned: norm.Pinned,
     Sort_order: norm.Sort_order,
     Created_at: norm.Created_at,
@@ -509,6 +1171,10 @@ function duplicatePost(post) {
   form.value = {
     ...createEmptyForm(),
     ...norm,
+    TOC_Custom_Labels: { ...norm.TOC_Custom_Labels },
+    TOC_Hidden_Ids: [...norm.TOC_Hidden_Ids],
+    Sidebar_Featured_Ids: [...norm.Sidebar_Featured_Ids],
+    Sidebar_Override: normalizePostSidebarOverride(norm),
     ID: '',
     Title: `${norm.Title} (Bản sao)`,
     Slug: slugifyVi(`${norm.Slug || norm.Title}-copy`),
@@ -869,6 +1535,16 @@ function getPreviewUrl(post) {
           <span>Chuyên mục bài viết</span>
           <span class="tab-count">{{ categories.length }}</span>
         </button>
+        <button
+          type="button"
+          class="cms-tab"
+          :class="{ active: activeTab === 'sidebar' }"
+          @click="activeTab = 'sidebar'"
+        >
+          <i class="ri-layout-right-2-line"></i>
+          <span>Cấu hình Sidebar</span>
+          <span class="tab-count">{{ sidebarForm.enabled ? 'Bật' : 'Tắt' }}</span>
+        </button>
       </div>
 
       <!-- ==================== TAB 1: POSTS LIST ==================== -->
@@ -1220,6 +1896,467 @@ function getPreviewUrl(post) {
           </div>
         </div>
       </div>
+
+      <!-- ==================== TAB 3: SIDEBAR CONFIG MANAGER ==================== -->
+      <div v-else-if="activeTab === 'sidebar'" class="sidebar-cfg-grid">
+        <div class="cms-card sidebar-cfg-main">
+          <div class="box-head">
+            <div class="box-head-title">
+              <i class="ri-layout-right-2-line"></i>
+              <div>
+                <h3>Cấu hình cột phải (Sidebar) trang đọc bài viết</h3>
+                <p>Áp dụng chung cho mọi bài viết trên <code>/blog/:slug</code> (mỗi bài vẫn có thể tùy chỉnh riêng khi soạn bài).</p>
+              </div>
+            </div>
+            <label class="toggle-switch">
+              <input v-model="sidebarForm.enabled" type="checkbox" />
+              <span class="ts-slider"></span>
+              <span class="ts-text">{{ sidebarForm.enabled ? 'Đang bật' : 'Đang tắt' }}</span>
+            </label>
+          </div>
+
+          <div v-if="sidebarForm.enabled" class="sb-cfg-sections">
+            <!-- SECTION 1: FEATURED POSTS -->
+            <div class="sb-cfg-block">
+              <div class="sb-cfg-block-head">
+                <div class="sb-cfg-block-title">
+                  <span class="sb-cfg-step">1</span>
+                  <div>
+                    <h4>Khối Bài viết nổi bật</h4>
+                    <p>Đổi tên tiêu đề tự do, chọn tự động lấy bài Ghim hoặc tự chọn đích danh từng bài.</p>
+                  </div>
+                </div>
+                <label class="toggle-switch">
+                  <input v-model="sidebarForm.showFeatured" type="checkbox" />
+                  <span class="ts-slider"></span>
+                  <span class="ts-text">{{ sidebarForm.showFeatured ? 'Hiện' : 'Ẩn' }}</span>
+                </label>
+              </div>
+
+              <div v-if="sidebarForm.showFeatured" class="sb-cfg-block-body">
+                <div class="toc-controls-grid">
+                  <div class="field-group">
+                    <label>Tiêu đề hiển thị (Header)</label>
+                    <input
+                      v-model="sidebarForm.featuredTitle"
+                      type="text"
+                      class="cms-input"
+                      :placeholder="DEFAULT_SIDEBAR_FEATURED_TITLE"
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label>Nguồn bài viết hiển thị</label>
+                    <select v-model="sidebarForm.featuredMode" class="cms-select full">
+                      <option value="auto">Tự động lấy bài đã Ghim (bù bài mới nhất)</option>
+                      <option value="manual">Tự chọn danh sách bài viết thủ công</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div v-if="sidebarForm.featuredMode === 'auto'" class="field-group" style="max-width: 240px;">
+                  <label>Số bài viết tối đa</label>
+                  <select v-model.number="sidebarForm.featuredMaxCount" class="cms-select full">
+                    <option :value="3">3 bài viết</option>
+                    <option :value="4">4 bài viết</option>
+                    <option :value="5">5 bài viết (Khuyên dùng)</option>
+                    <option :value="6">6 bài viết</option>
+                    <option :value="8">8 bài viết</option>
+                  </select>
+                </div>
+
+                <div v-else class="sb-picker-box">
+                  <div class="sb-picker-head">
+                    <strong>Danh sách đã chọn ({{ globalSelectedFeaturedPosts.length }} bài)</strong>
+                    <span class="sb-picker-hint">Bài đã xóa/ẩn sẽ tự bỏ qua; nếu chưa chọn bài nào sẽ tự lấy bài ghim.</span>
+                  </div>
+
+                  <div v-if="globalSelectedFeaturedPosts.length" class="sb-picked-list">
+                    <div
+                      v-for="(p, idx) in globalSelectedFeaturedPosts"
+                      :key="'gf-' + p.ID"
+                      class="sb-picked-row"
+                    >
+                      <span class="sb-picked-num">{{ idx + 1 }}</span>
+                      <div class="sb-opt-thumb">
+                        <img
+                          v-if="p.Featured_Image"
+                          :src="toOptimizedImageUrl(p.Featured_Image, { width: 140, crop: 'limit' })"
+                          :alt="p.Title"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                        <i v-else class="ri-article-line"></i>
+                      </div>
+                      <div class="sb-picked-info">
+                        <span class="sb-picked-title">{{ p.Title }}</span>
+                        <span v-if="p.Status !== 'published'" class="sb-status-warn">({{ statusMeta(p.Status).label }})</span>
+                      </div>
+                      <div class="sb-picked-actions">
+                        <button
+                          type="button"
+                          class="tlp-mini-btn"
+                          title="Đưa lên"
+                          :disabled="idx === 0"
+                          @click="moveGlobalFeaturedPost(idx, -1)"
+                        >
+                          <i class="ri-arrow-up-s-line"></i>
+                        </button>
+                        <button
+                          type="button"
+                          class="tlp-mini-btn"
+                          title="Đưa xuống"
+                          :disabled="idx === globalSelectedFeaturedPosts.length - 1"
+                          @click="moveGlobalFeaturedPost(idx, 1)"
+                        >
+                          <i class="ri-arrow-down-s-line"></i>
+                        </button>
+                        <button
+                          type="button"
+                          class="tlp-mini-btn is-danger"
+                          title="Gỡ khỏi danh sách"
+                          @click="removeGlobalFeaturedPost(p.ID)"
+                        >
+                          <i class="ri-close-line"></i>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <p v-else class="sb-picked-empty">Chưa chọn bài nào. Chọn bài viết đã xuất bản ở danh sách bên dưới:</p>
+
+                  <div class="sb-candidate-search">
+                    <i class="ri-search-line"></i>
+                    <input
+                      v-model="globalSidebarPostSearch"
+                      type="text"
+                      placeholder="Tìm bài viết đã xuất bản để thêm vào Bài viết nổi bật..."
+                    />
+                  </div>
+                  <div v-if="globalPickerCandidates.length" class="sb-candidate-list">
+                    <button
+                      v-for="cand in globalPickerCandidates"
+                      :key="'gc-' + cand.ID"
+                      type="button"
+                      class="sb-candidate-btn"
+                      @click="addGlobalFeaturedPost(cand.ID)"
+                    >
+                      <i class="ri-add-circle-line"></i>
+                      <div class="sb-opt-thumb">
+                        <img
+                          v-if="cand.Featured_Image"
+                          :src="toOptimizedImageUrl(cand.Featured_Image, { width: 140, crop: 'limit' })"
+                          :alt="cand.Title"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                        <i v-else class="ri-article-line"></i>
+                      </div>
+                      <div class="sb-opt-meta">
+                        <span class="sb-cand-title">{{ cand.Title }}</span>
+                        <small v-if="cand.Category_Name">{{ cand.Category_Name }}</small>
+                      </div>
+                      <span v-if="cand.Pinned" class="pin-mini-badge"><i class="ri-pushpin-2-fill"></i> Ghim</span>
+                    </button>
+                  </div>
+                  <p v-else class="sb-picked-empty">Không còn bài viết đã xuất bản nào khớp tìm kiếm.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- SECTION 2: MENU CATEGORIES + ORDER CTA -->
+            <div class="sb-cfg-block">
+              <div class="sb-cfg-block-head">
+                <div class="sb-cfg-block-title">
+                  <span class="sb-cfg-step">2</span>
+                  <div>
+                    <h4>Khối Thực đơn nổi bật &amp; Nút Đặt món 24/24</h4>
+                    <p>Tự động lấy danh mục món chính từ Thực đơn (Money Pages) kèm nút Đặt món chuyển đổi cao.</p>
+                  </div>
+                </div>
+                <label class="toggle-switch">
+                  <input v-model="sidebarForm.showMenu" type="checkbox" />
+                  <span class="ts-slider"></span>
+                  <span class="ts-text">{{ sidebarForm.showMenu ? 'Hiện' : 'Ẩn' }}</span>
+                </label>
+              </div>
+
+              <div v-if="sidebarForm.showMenu" class="sb-cfg-block-body">
+                <div class="toc-controls-grid">
+                  <div class="field-group">
+                    <label>Tiêu đề hộp thực đơn</label>
+                    <input
+                      v-model="sidebarForm.menuTitle"
+                      type="text"
+                      class="cms-input"
+                      :placeholder="DEFAULT_SIDEBAR_MENU_TITLE"
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label>Số danh mục món hiển thị</label>
+                    <select v-model.number="sidebarForm.menuMaxCount" class="cms-select full">
+                      <option :value="4">4 danh mục</option>
+                      <option :value="5">5 danh mục</option>
+                      <option :value="6">6 danh mục (Khuyên dùng)</option>
+                      <option :value="8">8 danh mục</option>
+                      <option :value="10">10 danh mục</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label>Chữ trên nút CTA</label>
+                    <input
+                      v-model="sidebarForm.menuCtaText"
+                      type="text"
+                      class="cms-input"
+                      :placeholder="DEFAULT_SIDEBAR_MENU_CTA_TEXT"
+                    />
+                  </div>
+                  <div class="field-group">
+                    <label>Dòng nhấn phụ dưới nút CTA</label>
+                    <input
+                      v-model="sidebarForm.menuCtaSub"
+                      type="text"
+                      class="cms-input"
+                      :placeholder="DEFAULT_SIDEBAR_MENU_CTA_SUB"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SECTION 3: BLOG CATEGORIES (SILO) -->
+            <div class="sb-cfg-block">
+              <div class="sb-cfg-block-head">
+                <div class="sb-cfg-block-title">
+                  <span class="sb-cfg-step">3</span>
+                  <div>
+                    <h4>Khối Chuyên mục Blog (SEO SILO)</h4>
+                    <p>Hiển thị danh sách chuyên mục Blog để tăng liên kết nội bộ về các trang <code>/blog/danh-muc/...</code>.</p>
+                  </div>
+                </div>
+                <label class="toggle-switch">
+                  <input v-model="sidebarForm.showCategories" type="checkbox" />
+                  <span class="ts-slider"></span>
+                  <span class="ts-text">{{ sidebarForm.showCategories ? 'Hiện' : 'Ẩn' }}</span>
+                </label>
+              </div>
+              <div v-if="sidebarForm.showCategories" class="sb-cfg-block-body">
+                <div class="field-group" style="max-width: 360px;">
+                  <label>Tiêu đề hộp chuyên mục</label>
+                  <input
+                    v-model="sidebarForm.categoriesTitle"
+                    type="text"
+                    class="cms-input"
+                    :placeholder="DEFAULT_SIDEBAR_CATEGORIES_TITLE"
+                  />
+                </div>
+
+                <div class="sb-cat-editor-box">
+                  <div class="sb-cat-editor-head">
+                    <span>
+                      Chọn, đổi tên &amp; sắp xếp chuyên mục hiển thị ({{ globalVisibleCategoryCount }}/{{ globalCategoryEditorRows.length }})
+                    </span>
+                    <button
+                      v-if="hasGlobalCategoryCustomizations"
+                      type="button"
+                      class="mini-link-btn"
+                      @click="resetGlobalSidebarCategories"
+                    >
+                      Đặt lại mặc định
+                    </button>
+                  </div>
+                  <div v-if="globalCategoryEditorRows.length" class="sb-cat-editor-list">
+                    <div
+                      v-for="(cat, idx) in globalCategoryEditorRows"
+                      :key="'gcat-ed-' + cat.Slug"
+                      class="sb-cat-editor-row"
+                      :class="{ 'is-off': !cat.visible }"
+                    >
+                      <button
+                        type="button"
+                        class="tlp-eye-btn"
+                        :class="{ 'is-off': !cat.visible }"
+                        :title="cat.visible ? 'Ẩn chuyên mục này trên Sidebar' : 'Hiện chuyên mục này trên Sidebar'"
+                        @click="toggleGlobalSidebarCategory(cat.Slug)"
+                      >
+                        <i :class="cat.visible ? 'ri-eye-line' : 'ri-eye-off-line'"></i>
+                      </button>
+                      <input
+                        type="text"
+                        class="sb-cat-name-input"
+                        :value="cat.customLabel"
+                        :placeholder="cat.originalName"
+                        :disabled="!cat.visible"
+                        title="Đổi tên hiển thị riêng trên Sidebar (để trống = dùng tên gốc)"
+                        @input="setGlobalSidebarCategoryLabel(cat.Slug, $event.target.value)"
+                      />
+                      <span class="sb-cat-count-chip">{{ cat.count }} bài</span>
+                      <div class="sb-picked-actions">
+                        <button
+                          type="button"
+                          class="tlp-mini-btn"
+                          title="Đưa lên"
+                          :disabled="!cat.visible || idx === 0"
+                          @click="moveGlobalSidebarCategory(cat.Slug, -1)"
+                        >
+                          <i class="ri-arrow-up-s-line"></i>
+                        </button>
+                        <button
+                          type="button"
+                          class="tlp-mini-btn"
+                          title="Đưa xuống"
+                          :disabled="!cat.visible || idx >= globalVisibleCategoryCount - 1"
+                          @click="moveGlobalSidebarCategory(cat.Slug, 1)"
+                        >
+                          <i class="ri-arrow-down-s-line"></i>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <p v-else class="sb-picked-empty" style="margin: 0;">Chưa có chuyên mục Blog nào.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- SECTION 4: STICKY MINI TOC -->
+            <div class="sb-cfg-block">
+              <div class="sb-cfg-block-head">
+                <div class="sb-cfg-block-title">
+                  <span class="sb-cfg-step">4</span>
+                  <div>
+                    <h4>Mục lục mini bám cuộn (Sticky Mini TOC)</h4>
+                    <p>Trượt theo khi khách cuộn đọc bài dài trên PC, tự sáng phần đang đọc (ScrollSpy).</p>
+                  </div>
+                </div>
+                <label class="toggle-switch">
+                  <input v-model="sidebarForm.showMiniToc" type="checkbox" />
+                  <span class="ts-slider"></span>
+                  <span class="ts-text">{{ sidebarForm.showMiniToc ? 'Hiện' : 'Ẩn' }}</span>
+                </label>
+              </div>
+              <div v-if="sidebarForm.showMiniToc" class="sb-cfg-block-body">
+                <div class="field-group" style="max-width: 360px;">
+                  <label>Tiêu đề mục lục mini</label>
+                  <input
+                    v-model="sidebarForm.miniTocTitle"
+                    type="text"
+                    class="cms-input"
+                    :placeholder="DEFAULT_SIDEBAR_MINI_TOC_TITLE"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sb-cfg-footer">
+            <button
+              type="button"
+              class="cms-btn primary"
+              :disabled="sidebarSaving"
+              @click="saveSidebarConfig"
+            >
+              <i :class="sidebarSaving ? 'ri-loader-4-line spin' : 'ri-save-3-line'"></i>
+              <span>Lưu cấu hình Sidebar</span>
+            </button>
+            <button type="button" class="cms-btn ghost" @click="resetSidebarConfigDefaults">
+              <i class="ri-restart-line"></i>
+              <span>Khôi phục mặc định</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- LIVE SIDEBAR PREVIEW -->
+        <aside class="sb-preview-col">
+          <div class="sb-preview-shell">
+            <div class="sb-preview-caption">
+              <i class="ri-eye-line"></i> Xem trước Sidebar trên PC
+            </div>
+            <div v-if="!sidebarForm.enabled" class="sb-preview-off">
+              Sidebar phải đang tắt — trang bài viết hiển thị 1 cột rộng giữa màn hình.
+            </div>
+            <template v-else>
+              <div v-if="sidebarForm.showFeatured" class="sb-pv-card">
+                <div class="sb-pv-heading">
+                  {{ sidebarForm.featuredTitle.trim() || DEFAULT_SIDEBAR_FEATURED_TITLE }}
+                </div>
+                <ul v-if="globalSidebarPreview.items.length" class="sb-pv-featured-list">
+                  <li v-for="(item, idx) in globalSidebarPreview.items" :key="'pv-f-' + item.ID">
+                    <div class="sb-pv-thumb">
+                      <img
+                        v-if="item.Featured_Image"
+                        :src="toOptimizedImageUrl(item.Featured_Image, { width: 120, crop: 'limit' })"
+                        :alt="item.Title"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <span v-else class="sb-pv-idx">{{ String(idx + 1).padStart(2, '0') }}</span>
+                    </div>
+                    <span class="sb-pv-feat-title">{{ item.Title }}</span>
+                  </li>
+                </ul>
+                <p v-else class="sb-pv-empty">Chưa có bài viết đã xuất bản.</p>
+                <p v-if="globalSidebarPreview.usedFallback" class="sb-pv-note">
+                  * Chưa chọn bài thủ công nên tạm hiển thị tự động theo bài ghim.
+                </p>
+              </div>
+
+              <div v-if="sidebarForm.showMenu" class="sb-pv-card">
+                <div class="sb-pv-heading">
+                  {{ sidebarForm.menuTitle.trim() || DEFAULT_SIDEBAR_MENU_TITLE }}
+                </div>
+                <div v-if="globalPreviewMenuCats.length" class="sb-pv-menu-rows">
+                  <div v-for="mc in globalPreviewMenuCats" :key="'gpv-m-' + mc.viKey" class="sb-pv-menu-row">
+                    <div class="sb-pv-menu-left">
+                      <img
+                        v-if="mc.thumb"
+                        :src="toOptimizedImageUrl(mc.thumb, { width: 90, crop: 'limit' })"
+                        :alt="mc.label"
+                        class="sb-pv-mini-thumb"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <span>{{ mc.label }}</span>
+                    </div>
+                    <em>{{ mc.count }} món</em>
+                  </div>
+                </div>
+                <div v-else class="sb-pv-menu-rows">
+                  <span>Cơm văn phòng</span>
+                  <span>Lẩu Việt · Hải sản</span>
+                  <span>Đi chợ hộ tươi sống</span>
+                </div>
+                <div class="sb-pv-cta">
+                  {{ sidebarForm.menuCtaText.trim() || DEFAULT_SIDEBAR_MENU_CTA_TEXT }} →
+                </div>
+                <div class="sb-pv-cta-sub">
+                  {{ sidebarForm.menuCtaSub.trim() || DEFAULT_SIDEBAR_MENU_CTA_SUB }}
+                </div>
+              </div>
+
+              <div v-if="sidebarForm.showCategories" class="sb-pv-card">
+                <div class="sb-pv-heading">
+                  {{ sidebarForm.categoriesTitle.trim() || DEFAULT_SIDEBAR_CATEGORIES_TITLE }}
+                </div>
+                <div class="sb-pv-cats">
+                  <span v-for="cat in globalPreviewBlogCats" :key="'pv-c-' + cat.Slug">
+                    {{ cat.Name }} ({{ cat.count }})
+                  </span>
+                  <span v-if="!globalPreviewBlogCats.length">Chưa có chuyên mục có bài</span>
+                </div>
+              </div>
+
+              <div v-if="sidebarForm.showMiniToc" class="sb-pv-card is-sticky-tag">
+                <div class="sb-pv-heading">
+                  {{ sidebarForm.miniTocTitle.trim() || DEFAULT_SIDEBAR_MINI_TOC_TITLE }}
+                </div>
+                <div class="sb-pv-toc-lines">
+                  <span class="active">1. Mở đầu &amp; Tổng quan</span>
+                  <span>2. Chi tiết &amp; Bảng giá</span>
+                  <span>3. Câu hỏi thường gặp</span>
+                </div>
+              </div>
+            </template>
+          </div>
+        </aside>
+      </div>
     </template>
 
     <!-- =========================================================
@@ -1349,6 +2486,35 @@ function getPreviewUrl(post) {
                     class="cms-input"
                     placeholder="Mục lục bài viết"
                   />
+                  <div class="toc-suggest-row">
+                    <span class="toc-suggest-lbl">Gợi ý:</span>
+                    <button
+                      v-for="sug in tocTitleSuggestions"
+                      :key="sug.label"
+                      type="button"
+                      class="toc-suggest-chip"
+                      :class="{ active: String(form.TOC_Title || '').trim() === sug.value }"
+                      @click="form.TOC_Title = sug.value"
+                    >
+                      {{ sug.label }}
+                    </button>
+                  </div>
+                </div>
+                <div class="field-group">
+                  <div class="label-row">
+                    <label>Nhãn đếm mục (cạnh tiêu đề)</label>
+                    <label class="toc-inline-check">
+                      <input v-model="form.TOC_Show_Count" type="checkbox" />
+                      <span>Hiện số mục</span>
+                    </label>
+                  </div>
+                  <input
+                    v-model="form.TOC_Count_Label"
+                    type="text"
+                    class="cms-input"
+                    :disabled="!form.TOC_Show_Count"
+                    placeholder="mục (VD: phần, món, sections...)"
+                  />
                 </div>
                 <div class="field-group">
                   <label>Cấp tiêu đề quét tự động</label>
@@ -1367,26 +2533,830 @@ function getPreviewUrl(post) {
                 </div>
               </div>
 
-              <!-- LIVE GENERATED TOC PREVIEW -->
+              <!-- LIVE GENERATED TOC PREVIEW + INLINE RENAME -->
               <div class="toc-live-preview">
                 <div class="tlp-header">
-                  <span><i class="ri-list-check-2"></i> Xem trước Mục lục tự động ({{ liveTocItems.length }} mục)</span>
+                  <div class="tlp-header-left">
+                    <i class="ri-list-ordered-2"></i>
+                    <strong>{{ liveTocPreviewTitle }}</strong>
+                    <span v-if="liveTocCountText" class="tlp-count-badge">{{ liveTocCountText }}</span>
+                  </div>
+                  <button
+                    v-if="hasTocCustomizations"
+                    type="button"
+                    class="tlp-reset-all-btn"
+                    @click="resetAllTocCustomizations"
+                  >
+                    <i class="ri-restart-line"></i> Đặt lại mặc định
+                  </button>
                 </div>
-                <div v-if="!liveTocItems.length" class="tlp-empty">
+                <div v-if="!liveAllTocItems.length" class="tlp-empty">
                   Chưa phát hiện thẻ <strong>H2 / H3</strong> nào trong bài viết. Chọn tiêu đề mục rồi bấm nút <strong>H2</strong> hoặc <strong>H3</strong> trên thanh công cụ — mục lục sẽ tự động sinh tại đây!
                 </div>
-                <ol v-else class="tlp-list">
-                  <li
-                    v-for="item in liveTocItems"
-                    :key="item.id"
-                    :class="`lvl-${item.level}`"
-                  >
-                    <span class="tlp-num">{{ item.number }}.</span>
-                    <span class="tlp-text">{{ item.text }}</span>
-                    <code class="tlp-anchor">#{{ item.id }}</code>
-                  </li>
-                </ol>
+                <template v-else>
+                  <p class="tlp-tip">
+                    Nhập trực tiếp vào từng dòng để đổi tên hiển thị riêng trong Mục lục (giữ nguyên H2/H3 trong bài), bấm <i class="ri-edit-line"></i> để sửa từ chữ gốc hoặc bấm <i class="ri-eye-line"></i> để ẩn mục.
+                  </p>
+                  <ol class="tlp-list">
+                    <li
+                      v-for="item in liveAllTocItems"
+                      :key="item.id"
+                      :class="[
+                        `lvl-${item.level}`,
+                        {
+                          'is-hidden-item': item.hidden,
+                          'is-renamed-item': Boolean(item.customText) && !item.hidden,
+                        },
+                      ]"
+                    >
+                      <span class="tlp-num" :class="{ 'is-hidden-tag': item.hidden }">
+                        {{ item.hidden ? 'Ẩn' : `${item.number}.` }}
+                      </span>
+                      <div class="tlp-rename-wrap">
+                        <input
+                          :ref="(el) => setTocInputRef(item.id, el)"
+                          type="text"
+                          class="tlp-rename-input"
+                          :value="getCustomTocLabel(item.id)"
+                          :placeholder="item.originalText"
+                          :disabled="item.hidden"
+                          :title="`Tiêu đề gốc trong bài: ${item.originalText}`"
+                          @input="setCustomTocLabel(item.id, $event.target.value)"
+                        />
+                        <button
+                          v-if="!item.hidden && !getCustomTocLabel(item.id)"
+                          type="button"
+                          class="tlp-mini-btn"
+                          title="Chép tiêu đề gốc vào ô để chỉnh sửa nhanh"
+                          @click="copyOriginalToTocInput(item)"
+                        >
+                          <i class="ri-edit-line"></i>
+                        </button>
+                        <button
+                          v-else-if="!item.hidden && getCustomTocLabel(item.id)"
+                          type="button"
+                          class="tlp-mini-btn is-reset"
+                          title="Khôi phục theo tiêu đề gốc trong bài"
+                          @click="clearCustomTocLabel(item.id)"
+                        >
+                          <i class="ri-restart-line"></i>
+                        </button>
+                      </div>
+                      <code class="tlp-anchor">#{{ item.id }}</code>
+                      <button
+                        type="button"
+                        class="tlp-eye-btn"
+                        :class="{ 'is-off': item.hidden }"
+                        :title="item.hidden ? 'Hiện lại mục này trong Mục lục' : 'Ẩn mục này khỏi Mục lục'"
+                        @click="toggleTocItemHidden(item.id)"
+                      >
+                        <i :class="item.hidden ? 'ri-eye-off-line' : 'ri-eye-line'"></i>
+                      </button>
+                    </li>
+                  </ol>
+                </template>
               </div>
+            </div>
+          </div>
+
+          <!-- PER-POST 4-BLOCK RIGHT SIDEBAR + LIVE VISUAL PREVIEW -->
+          <div class="cms-card sb-post-box-card">
+            <div class="box-head sb-post-box-head">
+              <div class="box-head-title">
+                <i class="ri-layout-right-2-line"></i>
+                <div>
+                  <div class="sb-post-title-line">
+                    <h3>Sidebar phải của bài viết này</h3>
+                    <span
+                      class="sb-ov-badge"
+                      :class="{ 'is-custom': effectivePostSidebar.overriddenCount > 0 }"
+                    >
+                      {{
+                        effectivePostSidebar.overriddenCount > 0
+                          ? `Tùy chỉnh ${effectivePostSidebar.overriddenCount} mục`
+                          : 'Đang theo cấu hình chung'
+                      }}
+                    </span>
+                  </div>
+                  <p>
+                    Mặc định kế thừa cấu hình chung của Blog. Bấm <strong>Tùy chỉnh</strong> hoặc <strong>Ẩn</strong> từng khối riêng và xem trước ngay bên phải.
+                  </p>
+                </div>
+              </div>
+              <div class="sb-post-master-ctrl">
+                <select
+                  class="cms-select"
+                  :value="postSidebarOv.layout"
+                  aria-label="Chế độ hiển thị Sidebar bài này"
+                  @change="setPostSidebarLayout($event.target.value)"
+                >
+                  <option value="global">
+                    Theo chung ({{ sidebarForm.enabled ? 'Đang bật' : 'Đang tắt' }})
+                  </option>
+                  <option value="show">Luôn hiện Sidebar bài này</option>
+                  <option value="hide">Ẩn toàn bộ Sidebar bài này</option>
+                </select>
+                <button
+                  v-if="effectivePostSidebar.overriddenCount > 0"
+                  type="button"
+                  class="cms-btn ghost sm"
+                  title="Đưa tất cả 4 khối về Theo cấu hình chung"
+                  @click="resetPostSidebarToGlobal"
+                >
+                  <i class="ri-restart-line"></i> Theo chung
+                </button>
+              </div>
+            </div>
+
+            <div class="sb-post-split">
+              <!-- LEFT: 4 COMPACT INDEPENDENT BLOCK ROWS -->
+              <div class="sb-post-rows">
+                <div v-if="postSidebarOv.layout === 'hide'" class="sb-post-notice">
+                  <strong>Đã ẩn toàn bộ Sidebar phải cho riêng bài này.</strong>
+                  <span>Bài viết sẽ hiển thị 1 cột rộng giữa màn hình để tập trung vào nội dung.</span>
+                </div>
+
+                <template v-else>
+                  <div v-if="!effectivePostSidebar.enabled" class="sb-post-notice is-warn">
+                    <strong>Cấu hình chung của Blog đang tắt Sidebar.</strong>
+                    <span>Chọn <em>"Luôn hiện Sidebar bài này"</em> ở góc trên phải nếu muốn bật riêng cho bài này.</span>
+                  </div>
+
+                  <!-- BLOCK 1: FEATURED POSTS -->
+                  <div class="sb-block-row" :class="`is-${postSidebarOv.featured.mode}`">
+                    <div class="sb-block-row-head">
+                      <div class="sb-block-row-meta">
+                        <strong>1. Bài viết nổi bật</strong>
+                        <span>{{ postFeaturedRowSummary }}</span>
+                      </div>
+                      <div class="sb-seg-ctrl" role="group" aria-label="Chế độ Bài viết nổi bật">
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.featured.mode === 'global' }"
+                          @click="setPostSidebarBlockMode('featured', 'global')"
+                        >
+                          Theo chung
+                        </button>
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.featured.mode === 'custom' }"
+                          @click="setPostSidebarBlockMode('featured', 'custom')"
+                        >
+                          Tùy chỉnh
+                        </button>
+                        <button
+                          type="button"
+                          :class="{
+                            active: postSidebarOv.featured.mode === 'hidden',
+                            'is-hide': postSidebarOv.featured.mode === 'hidden',
+                          }"
+                          @click="setPostSidebarBlockMode('featured', 'hidden')"
+                        >
+                          Ẩn
+                        </button>
+                      </div>
+                    </div>
+
+                    <div v-if="postSidebarOv.featured.mode === 'custom'" class="sb-block-row-body">
+                      <div class="sb-cfg-grid-2">
+                        <div class="field-group">
+                          <label>Tiêu đề khối riêng (trống = lấy chung)</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.featured.title"
+                            :placeholder="sidebarForm.featuredTitle || DEFAULT_SIDEBAR_FEATURED_TITLE"
+                            @input="updatePostSidebarBlock('featured', { title: $event.target.value })"
+                          />
+                        </div>
+                        <div class="field-group">
+                          <label>Nguồn lấy bài</label>
+                          <select
+                            class="cms-select full"
+                            :value="postSidebarOv.featured.source"
+                            @change="updatePostSidebarBlock('featured', { source: $event.target.value })"
+                          >
+                            <option value="auto">Tự động bài ghim (bù bài mới nhất)</option>
+                            <option value="manual">Tự chọn danh sách bài riêng</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div
+                        v-if="postSidebarOv.featured.source === 'auto'"
+                        class="field-group"
+                        style="max-width: 240px; margin-bottom: 0;"
+                      >
+                        <label>Số bài viết tối đa</label>
+                        <select
+                          class="cms-select full"
+                          :value="postSidebarOv.featured.maxCount"
+                          @change="
+                            updatePostSidebarBlock('featured', {
+                              maxCount: Number($event.target.value) || 0,
+                            })
+                          "
+                        >
+                          <option :value="0">Theo chung ({{ sidebarForm.featuredMaxCount }} bài)</option>
+                          <option :value="3">3 bài viết</option>
+                          <option :value="4">4 bài viết</option>
+                          <option :value="5">5 bài viết</option>
+                          <option :value="6">6 bài viết</option>
+                          <option :value="8">8 bài viết</option>
+                        </select>
+                      </div>
+
+                      <div v-else class="sb-picker-box compact">
+                        <div class="sb-picker-head">
+                          <strong>Bài đã chọn riêng ({{ postSelectedFeaturedPosts.length }} bài)</strong>
+                        </div>
+                        <div v-if="postSelectedFeaturedPosts.length" class="sb-picked-list">
+                          <div
+                            v-for="(p, idx) in postSelectedFeaturedPosts"
+                            :key="'pf-' + p.ID"
+                            class="sb-picked-row"
+                          >
+                            <span class="sb-picked-num">{{ idx + 1 }}</span>
+                            <div class="sb-opt-thumb">
+                              <img
+                                v-if="p.Featured_Image"
+                                :src="toOptimizedImageUrl(p.Featured_Image, { width: 140, crop: 'limit' })"
+                                :alt="p.Title"
+                                loading="lazy"
+                                decoding="async"
+                              />
+                              <i v-else class="ri-article-line"></i>
+                            </div>
+                            <div class="sb-opt-meta">
+                              <span class="sb-picked-title">{{ p.Title }}</span>
+                              <small v-if="p.Category_Name">{{ p.Category_Name }}</small>
+                            </div>
+                            <div class="sb-picked-actions">
+                              <button
+                                type="button"
+                                class="tlp-mini-btn"
+                                title="Đưa lên"
+                                :disabled="idx === 0"
+                                @click="movePostFeaturedPost(idx, -1)"
+                              >
+                                <i class="ri-arrow-up-s-line"></i>
+                              </button>
+                              <button
+                                type="button"
+                                class="tlp-mini-btn"
+                                title="Đưa xuống"
+                                :disabled="idx === postSelectedFeaturedPosts.length - 1"
+                                @click="movePostFeaturedPost(idx, 1)"
+                              >
+                                <i class="ri-arrow-down-s-line"></i>
+                              </button>
+                              <button
+                                type="button"
+                                class="tlp-mini-btn is-danger"
+                                title="Gỡ"
+                                @click="removePostFeaturedPost(p.ID)"
+                              >
+                                <i class="ri-close-line"></i>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                        <p v-else class="sb-picked-empty">
+                          Chưa chọn bài nào (nếu để trống sẽ tự lấy bài ghim).
+                        </p>
+
+                        <div class="sb-candidate-search">
+                          <i class="ri-search-line"></i>
+                          <input
+                            v-model="postSidebarSearch"
+                            type="text"
+                            placeholder="Tìm bài viết đã xuất bản để thêm..."
+                          />
+                        </div>
+                        <div v-if="postPickerCandidates.length" class="sb-candidate-list">
+                          <button
+                            v-for="cand in postPickerCandidates"
+                            :key="'pc-' + cand.ID"
+                            type="button"
+                            class="sb-candidate-btn"
+                            @click="addPostFeaturedPost(cand.ID)"
+                          >
+                            <i class="ri-add-circle-line"></i>
+                            <div class="sb-opt-thumb">
+                              <img
+                                v-if="cand.Featured_Image"
+                                :src="toOptimizedImageUrl(cand.Featured_Image, { width: 140, crop: 'limit' })"
+                                :alt="cand.Title"
+                                loading="lazy"
+                                decoding="async"
+                              />
+                              <i v-else class="ri-article-line"></i>
+                            </div>
+                            <div class="sb-opt-meta">
+                              <span class="sb-cand-title">{{ cand.Title }}</span>
+                              <small v-if="cand.Category_Name">{{ cand.Category_Name }}</small>
+                            </div>
+                            <span v-if="cand.Pinned" class="sb-cand-pin">Ghim</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- BLOCK 2: MENU CATEGORIES + ORDER CTA -->
+                  <div class="sb-block-row" :class="`is-${postSidebarOv.menu.mode}`">
+                    <div class="sb-block-row-head">
+                      <div class="sb-block-row-meta">
+                        <strong>2. Thực đơn nổi bật + Nút Đặt món 24/24</strong>
+                        <span>{{ postMenuRowSummary }}</span>
+                      </div>
+                      <div class="sb-seg-ctrl" role="group" aria-label="Chế độ Thực đơn nổi bật">
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.menu.mode === 'global' }"
+                          @click="setPostSidebarBlockMode('menu', 'global')"
+                        >
+                          Theo chung
+                        </button>
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.menu.mode === 'custom' }"
+                          @click="setPostSidebarBlockMode('menu', 'custom')"
+                        >
+                          Tùy chỉnh
+                        </button>
+                        <button
+                          type="button"
+                          :class="{
+                            active: postSidebarOv.menu.mode === 'hidden',
+                            'is-hide': postSidebarOv.menu.mode === 'hidden',
+                          }"
+                          @click="setPostSidebarBlockMode('menu', 'hidden')"
+                        >
+                          Ẩn
+                        </button>
+                      </div>
+                    </div>
+
+                    <div v-if="postSidebarOv.menu.mode === 'custom'" class="sb-block-row-body">
+                      <div class="sb-cfg-grid-2">
+                        <div class="field-group">
+                          <label>Tiêu đề khối riêng (trống = lấy chung)</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.menu.title"
+                            :placeholder="sidebarForm.menuTitle || DEFAULT_SIDEBAR_MENU_TITLE"
+                            @input="updatePostSidebarBlock('menu', { title: $event.target.value })"
+                          />
+                        </div>
+                        <div class="field-group">
+                          <label>Nguồn danh mục món</label>
+                          <select
+                            class="cms-select full"
+                            :value="postSidebarOv.menu.source"
+                            @change="updatePostSidebarBlock('menu', { source: $event.target.value })"
+                          >
+                            <option value="auto">Tự động nhóm món nổi bật</option>
+                            <option value="manual">Tự chọn nhóm món hợp chủ đề bài này</option>
+                          </select>
+                        </div>
+                        <div class="field-group">
+                          <label>Chữ trên nút Đặt món (trống = lấy chung)</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.menu.ctaText"
+                            :placeholder="sidebarForm.menuCtaText || DEFAULT_SIDEBAR_MENU_CTA_TEXT"
+                            @input="updatePostSidebarBlock('menu', { ctaText: $event.target.value })"
+                          />
+                        </div>
+                        <div class="field-group">
+                          <label>Dòng nhấn phụ CTA (trống = lấy chung)</label>
+                          <input
+                            type="text"
+                            class="cms-input"
+                            :value="postSidebarOv.menu.ctaSub"
+                            :placeholder="sidebarForm.menuCtaSub || DEFAULT_SIDEBAR_MENU_CTA_SUB"
+                            @input="updatePostSidebarBlock('menu', { ctaSub: $event.target.value })"
+                          />
+                        </div>
+                      </div>
+
+                      <div
+                        v-if="postSidebarOv.menu.source === 'auto'"
+                        class="field-group"
+                        style="max-width: 240px; margin-bottom: 0;"
+                      >
+                        <label>Số nhóm món hiển thị</label>
+                        <select
+                          class="cms-select full"
+                          :value="postSidebarOv.menu.maxCount"
+                          @change="
+                            updatePostSidebarBlock('menu', {
+                              maxCount: Number($event.target.value) || 0,
+                            })
+                          "
+                        >
+                          <option :value="0">Theo chung ({{ sidebarForm.menuMaxCount }} nhóm)</option>
+                          <option :value="4">4 nhóm món</option>
+                          <option :value="6">6 nhóm món</option>
+                          <option :value="8">8 nhóm món</option>
+                          <option :value="10">10 nhóm món</option>
+                        </select>
+                      </div>
+
+                      <div v-else class="sb-picker-box compact">
+                        <div class="sb-picker-head">
+                          <strong>Nhóm món đã chọn ({{ postSelectedMenuCats.length }} nhóm)</strong>
+                        </div>
+                        <div v-if="postSelectedMenuCats.length" class="sb-picked-list">
+                          <div
+                            v-for="(mc, idx) in postSelectedMenuCats"
+                            :key="'pm-' + mc.viKey"
+                            class="sb-picked-row"
+                          >
+                            <span class="sb-picked-num">{{ idx + 1 }}</span>
+                            <div class="sb-opt-thumb">
+                              <img
+                                v-if="mc.thumb"
+                                :src="toOptimizedImageUrl(mc.thumb, { width: 140, crop: 'limit' })"
+                                :alt="mc.label"
+                                loading="lazy"
+                                decoding="async"
+                              />
+                              <i v-else class="ri-restaurant-2-line"></i>
+                            </div>
+                            <div class="sb-opt-meta">
+                              <span class="sb-picked-title">{{ mc.label }}</span>
+                              <small>{{ mc.count }} món đang bán</small>
+                            </div>
+                            <div class="sb-picked-actions">
+                              <button
+                                type="button"
+                                class="tlp-mini-btn"
+                                title="Đưa lên"
+                                :disabled="idx === 0"
+                                @click="movePostMenuCat(idx, -1)"
+                              >
+                                <i class="ri-arrow-up-s-line"></i>
+                              </button>
+                              <button
+                                type="button"
+                                class="tlp-mini-btn"
+                                title="Đưa xuống"
+                                :disabled="idx === postSelectedMenuCats.length - 1"
+                                @click="movePostMenuCat(idx, 1)"
+                              >
+                                <i class="ri-arrow-down-s-line"></i>
+                              </button>
+                              <button
+                                type="button"
+                                class="tlp-mini-btn is-danger"
+                                title="Gỡ"
+                                @click="removePostMenuCat(mc.viKey)"
+                              >
+                                <i class="ri-close-line"></i>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                        <p v-else class="sb-picked-empty">
+                          Chưa chọn nhóm món nào (để trống sẽ tự lấy nhóm món nổi bật).
+                        </p>
+
+                        <div class="sb-candidate-search">
+                          <i class="ri-search-line"></i>
+                          <input
+                            v-model="postMenuSearch"
+                            type="text"
+                            placeholder="Tìm nhóm món ăn trong thực đơn..."
+                          />
+                        </div>
+                        <div v-if="postMenuCandidates.length" class="sb-candidate-list">
+                          <button
+                            v-for="cand in postMenuCandidates"
+                            :key="'pmc-' + cand.viKey"
+                            type="button"
+                            class="sb-candidate-btn"
+                            @click="addPostMenuCat(cand.viKey)"
+                          >
+                            <i class="ri-add-circle-line"></i>
+                            <div class="sb-opt-thumb">
+                              <img
+                                v-if="cand.thumb"
+                                :src="toOptimizedImageUrl(cand.thumb, { width: 140, crop: 'limit' })"
+                                :alt="cand.label"
+                                loading="lazy"
+                                decoding="async"
+                              />
+                              <i v-else class="ri-restaurant-2-line"></i>
+                            </div>
+                            <div class="sb-opt-meta">
+                              <span class="sb-cand-title">{{ cand.label }}</span>
+                              <small>{{ cand.count }} món đang bán</small>
+                            </div>
+                            <span class="sb-cand-pin">{{ cand.count }} món</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- BLOCK 3: BLOG SILO CATEGORIES -->
+                  <div class="sb-block-row" :class="`is-${postSidebarOv.categories.mode}`">
+                    <div class="sb-block-row-head">
+                      <div class="sb-block-row-meta">
+                        <strong>3. Chuyên mục Blog (SILO)</strong>
+                        <span>{{ postCategoriesRowSummary }}</span>
+                      </div>
+                      <div class="sb-seg-ctrl" role="group" aria-label="Chế độ Chuyên mục Blog">
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.categories.mode === 'global' }"
+                          @click="setPostSidebarBlockMode('categories', 'global')"
+                        >
+                          Theo chung
+                        </button>
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.categories.mode === 'custom' }"
+                          @click="setPostSidebarBlockMode('categories', 'custom')"
+                        >
+                          Tùy chỉnh
+                        </button>
+                        <button
+                          type="button"
+                          :class="{
+                            active: postSidebarOv.categories.mode === 'hidden',
+                            'is-hide': postSidebarOv.categories.mode === 'hidden',
+                          }"
+                          @click="setPostSidebarBlockMode('categories', 'hidden')"
+                        >
+                          Ẩn
+                        </button>
+                      </div>
+                    </div>
+
+                    <div v-if="postSidebarOv.categories.mode === 'custom'" class="sb-block-row-body">
+                      <div class="field-group">
+                        <label>Tiêu đề hộp chuyên mục riêng (trống = lấy chung)</label>
+                        <input
+                          type="text"
+                          class="cms-input"
+                          :value="postSidebarOv.categories.title"
+                          :placeholder="sidebarForm.categoriesTitle || DEFAULT_SIDEBAR_CATEGORIES_TITLE"
+                          @input="updatePostSidebarBlock('categories', { title: $event.target.value })"
+                        />
+                      </div>
+
+                      <div class="sb-cat-editor-box">
+                        <div class="sb-cat-editor-head">
+                          <span>
+                            Chọn, đổi tên &amp; sắp xếp chuyên mục ({{ postVisibleCategoryCount }}/{{ postCategoryEditorRows.length }} đang hiện)
+                          </span>
+                          <button
+                            v-if="hasPostCategoryCustomizations"
+                            type="button"
+                            class="mini-link-btn"
+                            @click="resetPostSidebarCategories"
+                          >
+                            Mặc định tất cả
+                          </button>
+                        </div>
+                        <div v-if="postCategoryEditorRows.length" class="sb-cat-editor-list">
+                          <div
+                            v-for="(cat, idx) in postCategoryEditorRows"
+                            :key="'pcat-ed-' + cat.Slug"
+                            class="sb-cat-editor-row"
+                            :class="{ 'is-off': !cat.visible }"
+                          >
+                            <button
+                              type="button"
+                              class="tlp-eye-btn"
+                              :class="{ 'is-off': !cat.visible }"
+                              :title="cat.visible ? 'Ẩn chuyên mục này ở bài này' : 'Hiện chuyên mục này ở bài này'"
+                              @click="togglePostSidebarCategory(cat.Slug)"
+                            >
+                              <i :class="cat.visible ? 'ri-eye-line' : 'ri-eye-off-line'"></i>
+                            </button>
+                            <input
+                              type="text"
+                              class="sb-cat-name-input"
+                              :value="cat.customLabel"
+                              :placeholder="cat.originalName"
+                              :disabled="!cat.visible"
+                              title="Đổi tên hiển thị riêng trên Sidebar bài này (để trống = dùng tên gốc)"
+                              @input="setPostSidebarCategoryLabel(cat.Slug, $event.target.value)"
+                            />
+                            <span v-if="form.Category_Slug === cat.Slug" class="sb-cand-pin">Bài này</span>
+                            <span class="sb-cat-count-chip">{{ cat.count }} bài</span>
+                            <div class="sb-picked-actions">
+                              <button
+                                type="button"
+                                class="tlp-mini-btn"
+                                title="Đưa lên"
+                                :disabled="!cat.visible || idx === 0"
+                                @click="movePostSidebarCategory(cat.Slug, -1)"
+                              >
+                                <i class="ri-arrow-up-s-line"></i>
+                              </button>
+                              <button
+                                type="button"
+                                class="tlp-mini-btn"
+                                title="Đưa xuống"
+                                :disabled="!cat.visible || idx >= postVisibleCategoryCount - 1"
+                                @click="movePostSidebarCategory(cat.Slug, 1)"
+                              >
+                                <i class="ri-arrow-down-s-line"></i>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                        <p v-else class="sb-picked-empty" style="margin: 0;">Chưa có chuyên mục Blog nào.</p>
+                        <p
+                          v-if="
+                            postSidebarOv.categories.source === 'manual' &&
+                            !postSidebarOv.categories.categorySlugs.length
+                          "
+                          class="sb-pv-note"
+                        >
+                          * Chưa bật chuyên mục nào — tạm hiển thị tự động tất cả chuyên mục có bài (hoặc bấm nút <strong>Ẩn</strong> ở trên để tắt hẳn khối).
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- BLOCK 4: STICKY MINI TOC -->
+                  <div class="sb-block-row" :class="`is-${postSidebarOv.miniToc.mode}`">
+                    <div class="sb-block-row-head">
+                      <div class="sb-block-row-meta">
+                        <strong>4. Mục lục mini bám cuộn (ScrollSpy)</strong>
+                        <span>{{ postMiniTocRowSummary }}</span>
+                      </div>
+                      <div class="sb-seg-ctrl" role="group" aria-label="Chế độ Mục lục mini">
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.miniToc.mode === 'global' }"
+                          @click="setPostSidebarBlockMode('miniToc', 'global')"
+                        >
+                          Theo chung
+                        </button>
+                        <button
+                          type="button"
+                          :class="{ active: postSidebarOv.miniToc.mode === 'custom' }"
+                          @click="setPostSidebarBlockMode('miniToc', 'custom')"
+                        >
+                          Tùy chỉnh
+                        </button>
+                        <button
+                          type="button"
+                          :class="{
+                            active: postSidebarOv.miniToc.mode === 'hidden',
+                            'is-hide': postSidebarOv.miniToc.mode === 'hidden',
+                          }"
+                          @click="setPostSidebarBlockMode('miniToc', 'hidden')"
+                        >
+                          Ẩn
+                        </button>
+                      </div>
+                    </div>
+
+                    <div v-if="postSidebarOv.miniToc.mode === 'custom'" class="sb-block-row-body">
+                      <div class="field-group" style="margin-bottom: 0;">
+                        <label>Tiêu đề mục lục mini riêng (trống = lấy chung)</label>
+                        <input
+                          type="text"
+                          class="cms-input"
+                          :value="postSidebarOv.miniToc.title"
+                          :placeholder="sidebarForm.miniTocTitle || DEFAULT_SIDEBAR_MINI_TOC_TITLE"
+                          @input="updatePostSidebarBlock('miniToc', { title: $event.target.value })"
+                        />
+                      </div>
+                      <p v-if="!form.TOC_Enabled" class="sb-pv-note">
+                        * Lưu ý: Hộp Mục lục bài viết phía trên đang tắt nên Mục lục mini sẽ không hiện.
+                      </p>
+                    </div>
+                  </div>
+                </template>
+              </div>
+
+              <!-- RIGHT: LIVE VISUAL PREVIEW OF THIS POST'S SIDEBAR -->
+              <aside class="sb-post-preview" aria-label="Xem trước Sidebar của bài này">
+                <div class="sb-preview-shell is-post-pv">
+                  <div class="sb-preview-caption-row">
+                    <span class="sb-preview-caption">
+                      <i class="ri-eye-line"></i> Xem trước bài này
+                    </span>
+                    <span class="sb-pv-live-pill" :class="{ 'is-off': !postPreviewHasAnyWidget }">
+                      {{ postPreviewHasAnyWidget ? 'Live' : 'Đang ẩn' }}
+                    </span>
+                  </div>
+
+                  <div v-if="!effectivePostSidebar.enabled" class="sb-preview-off">
+                    Sidebar phải đang tắt cho bài này — nội dung bài sẽ căn giữa 1 cột rộng rãi.
+                  </div>
+
+                  <div v-else-if="!postPreviewHasAnyWidget" class="sb-preview-off">
+                    Tất cả 4 khối đang ẩn hoặc chưa có dữ liệu — cột phải sẽ tự ẩn trên trang đọc.
+                  </div>
+
+                  <div v-else class="sb-pv-cards-grid">
+                    <!-- 1. Preview Featured -->
+                    <div v-if="effectivePostSidebar.featured.visible" class="sb-pv-card">
+                      <div class="sb-pv-heading">{{ effectivePostSidebar.featured.title }}</div>
+                      <ul class="sb-pv-featured-list">
+                        <li
+                          v-for="(item, idx) in effectivePostSidebar.featured.items"
+                          :key="'ppv-f-' + (item.ID || item.Slug)"
+                        >
+                          <div class="sb-pv-thumb">
+                            <img
+                              v-if="item.Featured_Image"
+                              :src="toOptimizedImageUrl(item.Featured_Image, { width: 120, crop: 'limit' })"
+                              :alt="item.Title"
+                              loading="lazy"
+                              decoding="async"
+                            />
+                            <span v-else class="sb-pv-idx">{{ String(idx + 1).padStart(2, '0') }}</span>
+                          </div>
+                          <span class="sb-pv-feat-title">{{ item.Title }}</span>
+                        </li>
+                      </ul>
+                      <p v-if="effectivePostSidebar.featured.usedFallback" class="sb-pv-note">
+                        * Chưa chọn bài thủ công nên tạm bù bài ghim.
+                      </p>
+                    </div>
+
+                    <!-- 2. Preview Menu + CTA -->
+                    <div v-if="effectivePostSidebar.menu.visible" class="sb-pv-card">
+                      <div class="sb-pv-heading">{{ effectivePostSidebar.menu.title }}</div>
+                      <div v-if="postPreviewMenuCats.length" class="sb-pv-menu-rows">
+                        <div
+                          v-for="mc in postPreviewMenuCats"
+                          :key="'ppv-m-' + mc.viKey"
+                          class="sb-pv-menu-row"
+                        >
+                          <div class="sb-pv-menu-left">
+                            <img
+                              v-if="mc.thumb"
+                              :src="toOptimizedImageUrl(mc.thumb, { width: 90, crop: 'limit' })"
+                              :alt="mc.label"
+                              class="sb-pv-mini-thumb"
+                              loading="lazy"
+                              decoding="async"
+                            />
+                            <span>{{ mc.label }}</span>
+                          </div>
+                          <em>{{ mc.count }} món</em>
+                        </div>
+                      </div>
+                      <div class="sb-pv-cta">{{ effectivePostSidebar.menu.ctaText }} →</div>
+                      <div v-if="effectivePostSidebar.menu.ctaSub" class="sb-pv-cta-sub">
+                        {{ effectivePostSidebar.menu.ctaSub }}
+                      </div>
+                    </div>
+
+                    <!-- 3. Preview Blog Categories -->
+                    <div
+                      v-if="effectivePostSidebar.categories.visible && postPreviewBlogCats.length"
+                      class="sb-pv-card"
+                    >
+                      <div class="sb-pv-heading">{{ effectivePostSidebar.categories.title }}</div>
+                      <div class="sb-pv-cats">
+                        <span
+                          v-for="cat in postPreviewBlogCats"
+                          :key="'ppv-c-' + cat.Slug"
+                          :class="{ active: form.Category_Slug === cat.Slug }"
+                        >
+                          {{ cat.Name }} ({{ cat.count }})
+                        </span>
+                      </div>
+                    </div>
+
+                    <!-- 4. Preview Mini TOC -->
+                    <div v-if="postPreviewShowMiniToc" class="sb-pv-card is-sticky-tag">
+                      <div class="sb-pv-mtoc-head">
+                        <div class="sb-pv-heading is-inline">{{ effectivePostSidebar.miniToc.title }}</div>
+                        <span class="sb-pv-pct">24%</span>
+                      </div>
+                      <div class="sb-pv-progress"><i style="width: 24%;"></i></div>
+                      <div class="sb-pv-toc-lines">
+                        <span
+                          v-for="(item, idx) in liveTocItems.slice(0, 6)"
+                          :key="'ppv-t-' + item.id"
+                          :class="[`lvl-${item.level}`, { active: idx === 0 }]"
+                        >
+                          {{ item.number }}. {{ item.text }}
+                        </span>
+                      </div>
+                      <p v-if="liveTocItems.length > 6" class="sb-pv-note">
+                        + {{ liveTocItems.length - 6 }} mục lục nữa (cuộn gọn trong hộp)
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </aside>
             </div>
           </div>
 
@@ -2555,6 +4525,8 @@ function getPreviewUrl(post) {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* TITLE & PERMALINK */
@@ -2713,21 +4685,114 @@ function getPreviewUrl(post) {
 /* TOC SETTINGS + PREVIEW */
 .toc-controls-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+.toc-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #475569 !important;
+  cursor: pointer;
+  user-select: none;
+}
+.toc-inline-check input {
+  accent-color: #059669;
+  cursor: pointer;
+}
+.toc-suggest-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+.toc-suggest-lbl {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #64748b;
+}
+.toc-suggest-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.toc-suggest-chip:hover {
+  border-color: #059669;
+  background: #ecfdf5;
+  color: #047857;
+}
+.toc-suggest-chip.active {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
 }
 .toc-live-preview {
   margin-top: 8px;
   border: 1px solid #d1fae5;
+  border-left: 4px solid #059669;
   background: #f0fdf4;
   border-radius: 10px;
   padding: 12px 14px;
 }
 .tlp-header {
-  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
   font-weight: 800;
   color: #065f46;
   margin-bottom: 8px;
+}
+.tlp-header-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.tlp-header-left i {
+  font-size: 17px;
+  color: #059669;
+}
+.tlp-count-badge {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(5, 150, 105, 0.14);
+  color: #047857;
+}
+.tlp-reset-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid #a7f3d0;
+  background: #ffffff;
+  color: #047857;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tlp-reset-all-btn:hover {
+  background: #ecfdf5;
+}
+.tlp-tip {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.45;
 }
 .tlp-empty {
   font-size: 13px;
@@ -2740,12 +4805,12 @@ function getPreviewUrl(post) {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 .tlp-list li {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 7px;
   font-size: 13px;
   color: #0f172a;
 }
@@ -2760,17 +4825,102 @@ function getPreviewUrl(post) {
   font-size: 12.5px;
   color: #475569;
 }
+.tlp-list li.is-hidden-item {
+  opacity: 0.58;
+}
 .tlp-num {
   color: #059669;
   font-weight: 800;
+  min-width: 26px;
+  flex-shrink: 0;
+}
+.tlp-num.is-hidden-tag {
+  font-size: 11px;
+  color: #64748b;
+  background: #e2e8f0;
+  padding: 2px 5px;
+  border-radius: 5px;
+  text-align: center;
+}
+.tlp-rename-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.tlp-rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.tlp-rename-input::placeholder {
+  color: #334155;
+  opacity: 0.92;
+}
+.tlp-rename-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #059669;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.14);
+}
+.tlp-rename-input:disabled {
+  background: #f1f5f9;
+  text-decoration: line-through;
+  color: #64748b;
+  cursor: not-allowed;
+}
+.tlp-list li.is-renamed-item .tlp-rename-input {
+  background: #ffffff;
+  border-color: #34d399;
+  color: #065f46;
+}
+.tlp-mini-btn,
+.tlp-eye-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #475569;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.tlp-mini-btn:hover,
+.tlp-eye-btn:hover {
+  border-color: #059669;
+  color: #059669;
+  background: #ecfdf5;
+}
+.tlp-mini-btn.is-reset {
+  border-color: #a7f3d0;
+  color: #047857;
+}
+.tlp-eye-btn.is-off {
+  background: #f1f5f9;
+  color: #94a3b8;
 }
 .tlp-anchor {
-  margin-left: auto;
   font-size: 11px;
   color: #64748b;
   background: rgba(255, 255, 255, 0.75);
-  padding: 1px 6px;
+  padding: 2px 6px;
   border-radius: 4px;
+  max-width: 165px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* SEO SCORE & SERP */
@@ -3211,6 +5361,828 @@ function getPreviewUrl(post) {
   }
 }
 
+/* SIDEBAR CONFIG TAB & PICKER */
+.sidebar-cfg-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 18px;
+  align-items: start;
+}
+.sb-cfg-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sb-cfg-block {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
+  padding: 14px 16px;
+}
+.sb-cfg-block-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sb-cfg-block-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.sb-cfg-step {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #059669;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.sb-cfg-block-title h4 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.sb-cfg-block-title p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+.sb-cfg-block-body {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #cbd5e1;
+}
+.sb-cfg-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
+}
+.sb-global-summary {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #475569;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.sb-picker-box {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px;
+}
+.sb-picker-box.compact {
+  padding: 10px;
+}
+.sb-picker-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+}
+.sb-picker-hint {
+  font-size: 11.5px;
+  color: #64748b;
+}
+.sb-picked-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.sb-picked-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  font-size: 12.5px;
+}
+.sb-picked-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: #059669;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.sb-picked-info {
+  flex: 1;
+  min-width: 0;
+}
+.sb-picked-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  color: #0f172a;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sb-status-warn {
+  font-size: 11px;
+  color: #b45309;
+  font-weight: 700;
+}
+.sb-picked-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.tlp-mini-btn.is-danger:hover {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+}
+.sb-picked-empty {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+.sb-candidate-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 6px 9px;
+  background: #f8fafc;
+  margin-bottom: 8px;
+}
+.sb-candidate-search i {
+  color: #64748b;
+  font-size: 14px;
+}
+.sb-candidate-search input {
+  border: none;
+  outline: none;
+  background: transparent;
+  width: 100%;
+  font-size: 12.5px;
+  color: #0f172a;
+}
+.sb-candidate-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 210px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .sb-candidate-list {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
+  }
+}
+.sb-candidate-list::-webkit-scrollbar {
+  width: 4px;
+}
+.sb-candidate-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.sb-candidate-list::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.3);
+  border-radius: 999px;
+}
+.sb-candidate-list::-webkit-scrollbar-button {
+  display: none;
+}
+.sb-candidate-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  text-align: left;
+  padding: 6px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.sb-candidate-btn:hover {
+  border-color: #34d399;
+  background: #ecfdf5;
+  color: #065f46;
+}
+.sb-candidate-btn > i {
+  color: #059669;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.sb-cand-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* LIVE SIDEBAR PREVIEW COLUMN */
+.sb-preview-shell {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sb-preview-caption {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sb-preview-off {
+  padding: 18px;
+  border-radius: 12px;
+  border: 1px dashed #cbd5e1;
+  background: #ffffff;
+  font-size: 13px;
+  color: #64748b;
+  text-align: center;
+}
+.sb-pv-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+.sb-pv-card.is-sticky-tag {
+  border-left: 3px solid #059669;
+}
+.sb-pv-heading {
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #0f172a;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  position: relative;
+}
+.sb-pv-heading::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 30px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: #059669;
+}
+.sb-pv-featured-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sb-pv-featured-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #047857;
+  line-height: 1.4;
+}
+.sb-pv-idx {
+  font-size: 11px;
+  font-weight: 800;
+  color: #059669;
+  background: #ecfdf5;
+  padding: 1px 6px;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+.sb-pv-empty,
+.sb-pv-note {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: #64748b;
+}
+.sb-pv-menu-rows {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 10px;
+}
+.sb-pv-menu-rows span {
+  padding: 6px 0;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 12.5px;
+  color: #334155;
+  font-weight: 600;
+}
+.sb-pv-cta {
+  text-align: center;
+  padding: 9px 12px;
+  border-radius: 999px;
+  background: #059669;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.sb-pv-cta-sub {
+  margin-top: 6px;
+  text-align: center;
+  font-size: 11.5px;
+  color: #64748b;
+}
+.sb-pv-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sb-pv-cats span {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+}
+.sb-pv-toc-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: #64748b;
+}
+.sb-pv-toc-lines span.active {
+  color: #059669;
+  font-weight: 700;
+  padding-left: 8px;
+  border-left: 2px solid #059669;
+}
+.sb-pv-toc-lines span.lvl-3 {
+  padding-left: 12px;
+  font-size: 11.5px;
+}
+.sb-pv-toc-lines span.lvl-4 {
+  padding-left: 20px;
+  font-size: 11px;
+}
+.sb-pv-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 12px;
+  color: #334155;
+  font-weight: 600;
+}
+.sb-pv-menu-row:last-child {
+  border-bottom: none;
+}
+.sb-pv-menu-row em {
+  font-style: normal;
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+.sb-pv-cats span.active {
+  background: #dcfce7;
+  color: #047857;
+  font-weight: 700;
+}
+.sb-pv-mtoc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.sb-pv-heading.is-inline {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.sb-pv-pct {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #047857;
+  background: #ecfdf5;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+.sb-pv-progress {
+  height: 3px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.sb-pv-progress i {
+  display: block;
+  height: 100%;
+  background: #059669;
+}
+
+/* PER-POST 4-BLOCK SIDEBAR CARD + LIVE PREVIEW */
+.sb-post-box-card {
+  container-type: inline-size;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.sb-post-box-head {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.sb-post-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sb-ov-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+}
+.sb-ov-badge.is-custom {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+.sb-post-master-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sb-post-master-ctrl .cms-select {
+  min-width: 215px;
+  font-size: 13px;
+}
+.sb-post-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+.sb-opt-thumb {
+  width: 48px;
+  height: 34px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: #64748b;
+  font-size: 15px;
+}
+.sb-opt-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.sb-opt-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sb-opt-meta small {
+  font-size: 11px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-pv-thumb {
+  width: 44px;
+  height: 32px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ecfdf5;
+  border: 1px solid #d1fae5;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.sb-pv-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.sb-pv-feat-title {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.sb-pv-menu-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+.sb-pv-menu-left span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-pv-mini-thumb {
+  width: 28px;
+  height: 22px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid #e2e8f0;
+}
+.sb-pv-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  align-items: start;
+  min-width: 0;
+}
+.sb-post-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.sb-post-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  font-size: 13px;
+  color: #0f172a;
+}
+.sb-post-notice.is-warn {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+.sb-post-notice span {
+  font-size: 12px;
+  color: #64748b;
+}
+.sb-block-row {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 11px 13px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  transition: border-color 0.16s ease, opacity 0.16s ease;
+}
+.sb-block-row.is-custom {
+  border-color: #10b981;
+  box-shadow: 0 1px 4px rgba(16, 185, 129, 0.08);
+}
+.sb-block-row.is-hidden {
+  background: #f8fafc;
+  opacity: 0.82;
+}
+.sb-block-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sb-block-row-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.sb-block-row-meta strong {
+  font-size: 13.5px;
+  color: #0f172a;
+}
+.sb-block-row-meta span {
+  font-size: 12px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sb-seg-ctrl {
+  display: inline-flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f8fafc;
+  flex-shrink: 0;
+}
+.sb-seg-ctrl button {
+  border: none;
+  background: transparent;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.sb-seg-ctrl button + button {
+  border-left: 1px solid #e2e8f0;
+}
+.sb-seg-ctrl button:hover {
+  color: #0f172a;
+}
+.sb-seg-ctrl button.active {
+  background: #059669;
+  color: #ffffff;
+}
+.sb-seg-ctrl button.active.is-hide {
+  background: #dc2626;
+  color: #ffffff;
+}
+.sb-block-row-body {
+  margin-top: 11px;
+  padding-top: 11px;
+  border-top: 1px dashed #cbd5e1;
+}
+.sb-picked-sub {
+  font-style: normal;
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 500;
+}
+/* Interactive Blog Categories checklist editor */
+.sb-cat-editor-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+.sb-cat-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+.sb-cat-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sb-cat-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  transition: opacity 0.15s ease, border-color 0.15s ease;
+}
+.sb-cat-editor-row.is-off {
+  opacity: 0.56;
+  background: transparent;
+  border-style: dashed;
+}
+.sb-cat-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #0f172a;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+}
+.sb-cat-name-input:focus {
+  outline: none;
+  border-color: #10b981;
+  background: #ffffff;
+}
+.sb-cat-name-input:disabled {
+  background: transparent;
+  border-color: transparent;
+  cursor: not-allowed;
+}
+.sb-cat-count-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  flex-shrink: 0;
+}
+.sb-post-preview {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.sb-preview-shell.is-post-pv {
+  position: static;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.sb-pv-card {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.sb-pv-toc-lines span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (min-width: 900px) {
+  .sb-post-split {
+    grid-template-columns: minmax(0, 1fr) 275px;
+  }
+  .sb-preview-shell.is-post-pv {
+    position: sticky;
+    top: 16px;
+  }
+  .sb-pv-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.sb-preview-caption-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.sb-preview-caption-row .sb-preview-caption {
+  margin-bottom: 0;
+}
+.sb-pv-live-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #047857;
+}
+.sb-pv-live-pill.is-off {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
 /* RESPONSIVE */
 @media (max-width: 1080px) {
   .wp-editor-grid {
@@ -3218,6 +6190,13 @@ function getPreviewUrl(post) {
   }
   .cat-manager-grid {
     grid-template-columns: 1fr;
+  }
+  .sidebar-cfg-grid,
+  .sb-post-split {
+    grid-template-columns: 1fr;
+  }
+  .sb-preview-shell.is-post-pv {
+    position: static;
   }
   .toc-controls-grid {
     grid-template-columns: 1fr;
@@ -3234,6 +6213,9 @@ function getPreviewUrl(post) {
   }
   .wp-title-input {
     font-size: 18px;
+  }
+  .tlp-anchor {
+    display: none;
   }
 }
 </style>

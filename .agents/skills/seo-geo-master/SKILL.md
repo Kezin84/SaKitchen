@@ -61,17 +61,17 @@ Khi người dùng mang skill này sang một dự án **mới chỉ có Fronten
 Dựng đủ 3 route chuẩn Silo theo [references/blog-system-blueprint.md](./references/blog-system-blueprint.md):
 1. `/blog` — Danh sách bài viết, bộ lọc chuyên mục, tìm kiếm, `CollectionPage` Schema.
 2. `/blog/danh-muc/:categorySlug` — Trang Silo chuyên mục, mô tả chuyên mục SEO, `BreadcrumbList`.
-3. `/blog/:slug` — Chi tiết bài viết đầy đủ: Breadcrumb → `<h1>` → Meta tác giả/ngày cập nhật/phút đọc → Cover 16:9 → **Auto-TOC** → Nội dung bài đã sanitize → **Author E-E-A-T Box** → **FAQ Accordion** → **Nguồn tham khảo** → **Bài liên quan cùng Silo** → **CTA dẫn khách về Landing Page**.
-- Gắn link `/blog` ở Header & Footer của Landing Page (đảm bảo mọi bài viết cách trang chủ **≤ 3 lần click**).
+3. `/blog/:slug` — Chi tiết bài viết bố cục **2 cột trên PC** (Trái: Breadcrumb → `<h1>` → Meta tác giả/ngày cập nhật/phút đọc → Cover 16:9 `fetchpriority="high"` → **Auto-TOC tùy biến được tiêu đề, nhãn đếm & từng dòng** → Nội dung đã sanitize + bảng cuộn ngang responsive → **CTA chuyển đổi** → **FAQ Accordion** → **Nguồn tham khảo** → **Author E-E-A-T Box** → **Bài liên quan cùng Silo**; Phải: **Sticky Right Sidebar** gồm *Bài viết nổi bật* tự động bài ghim/tự chọn + đổi header chung & riêng từng bài, *Danh mục Dịch vụ/Sản phẩm Money Pages + CTA*, *Chuyên mục SILO*, và *Sticky Mini TOC ScrollSpy* thanh cuộn mảnh).
+- Gắn link `/blog` ở Header và dùng chung 1 **`SiteFooter`** đầy đủ Entity NAP & Silo links trên **mọi trang công khai** (Trang chủ, Blog, Bảng tin, Giới thiệu, Liên hệ — không để trang con bị cụt footer), đảm bảo mọi bài viết cách trang chủ **≤ 3 lần click**.
 
 ### Bước A4: Lắp hạ tầng kỹ thuật SEO + GEO + AEO bắt buộc
 Dùng các mẫu trong [references/ssr-geo-starter.md](./references/ssr-geo-starter.md) để đảm bảo:
 1. **HTML thật cho Bot & AI** (không để crawler nhận `<div id="app"></div>` rỗng hoặc giấu nội dung trong `<noscript>`). Mọi `FAQPage` trong JSON-LD (kể cả `/gioi-thieu`, `/lien-he`) phải hiển thị thật trong SSR HTML.
 2. **JSON-LD chuẩn không bị escape lỗi:** Khi bơm JSON-LD bằng Cloudflare `HTMLRewriter`, **bắt buộc** dùng `{ html: true }` kèm `.replace(/</g, '\\u003c')` để không làm hỏng `&` thành `&amp;` trong URL/thuộc tính. Gắn 3-node JSON-LD cho bài blog (`BlogPosting` + `SpeakableSpecification` + `BreadcrumbList` + `FAQPage`) và `Organization`/`LocalBusiness`/`Restaurant` (kèm `OrderAction` nếu bán hàng/đặt món) cho Landing Page.
-3. **Sitemap Index / `post-sitemap.xml`** tự cập nhật `lastmod` + `<image:image>` + `hreflang` (nếu đa ngôn ngữ).
+3. **Sitemap Index / `post-sitemap.xml`** tự cập nhật `lastmod` + `<image:image>` + `hreflang` (nếu đa ngôn ngữ), khuyến nghị gắn thêm `/sitemap.xsl` để hiển thị dạng bảng sạch trên trình duyệt.
 4. **`robots.txt`** mở cho bot tìm kiếm & AI Search (`OAI-SearchBot`, `ChatGPT-User`, `GPTBot`, `PerplexityBot`, `Perplexity-User`, `ClaudeBot`, `Claude-SearchBot`, `Google-Extended`, `Applebot-Extended`, `Meta-ExternalAgent`, `Amazonbot`) và **lặp lại đủ rule `Disallow` vùng quản trị & tham số query** (`/*?order=*`, `/blog?q=*`, `/blog?cat=*`) trong TỪNG block AI bot.
 5. **`/llms.txt` & `/llms-full.txt` động** kèm `<link rel="alternate" type="text/plain" href="https://{{DOMAIN}}/llms.txt" title="LLMs.txt" />` trong `<head>`. Trên Cloudflare Workers Assets, bắt buộc thêm `"/llms.txt"`, `"/llms-full.txt"`, `"/admin*"`, `"/login"` vào `run_worker_first` và dùng `"not_found_handling": "none"` để chống SPA fallback nuốt mất `/llms-full.txt` và chống Soft 404.
-6. **Chống Soft 404 & Bảo vệ LCP:** URL lạ trả đúng `HTTP 404` + `X-Robots-Tag: noindex, nofollow`; trang `/admin`, `/login` trả `noindex, nofollow`; màn hình Splash/Loader tự bỏ qua với Googlebot/Lighthouse/AI crawler.
+6. **Chống Soft 404, Chặn Probe Rác & Bảo vệ LCP:** Chặn sớm scanner probes (`.env`, `.php`, `.git`, `wp-admin`, `*.bak`) trả `404 text/plain` trước khi gọi DB; URL lạ trả đúng `HTTP 404` + `X-Robots-Tag: noindex, nofollow`; trang `/admin`, `/login` trả `noindex, nofollow`; màn hình Splash/Loader tự bỏ qua với Googlebot/Lighthouse/AI crawler.
 
 ### Bước A5: Kiểm chứng kỹ thuật (Code + Live Production)
 Chạy `type-check` / `build` sạch, sau đó chạy công cụ kiểm chứng live tự động:

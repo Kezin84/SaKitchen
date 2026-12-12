@@ -43,6 +43,7 @@
       "/blog/*",
       "/sitemap.xml",
       "/sitemap_index.xml",
+      "/sitemap.xsl",
       "/page-sitemap.xml",
       "/category-sitemap.xml",
       "/product-sitemap.xml",

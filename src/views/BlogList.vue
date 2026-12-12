@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getOneSheet } from '@/config/api'
+import SiteFooter from '@/components/SiteFooter.vue'
 import { resolveBrandAssets, toOptimizedImageUrl } from '@/utils/brandAssets.js'
 import {
   normalizeThemeConfig,
@@ -545,19 +546,8 @@ function formatDate(ts) {
       </template>
     </main>
 
-    <!-- CLEAN FOOTER CTA -->
-    <footer class="blog-footer">
-      <div class="bf-inner">
-        <div>
-          <strong>{{ brand.siteName }}</strong>
-          <p>Ẩm thực Việt chuẩn vị giao nhanh 24/24 tại Manila, Philippines.</p>
-        </div>
-        <RouterLink to="/vi" class="bh-order-cta">
-          <i class="ri-shopping-basket-2-fill"></i>
-          <span>Mở Menu đặt món ngay</span>
-        </RouterLink>
-      </div>
-    </footer>
+    <!-- SHARED 3-COLUMN SITE FOOTER -->
+    <SiteFooter :brand="brand" max-width="1140px" current-section="blog" />
   </div>
 </template>
 
@@ -1303,27 +1293,6 @@ function formatDate(ts) {
 }
 
 /* FOOTER */
-.blog-footer {
-  margin-top: auto;
-  background: var(--sa-surface, #ffffff);
-  border-top: 1px solid var(--sa-border, #e5e7eb);
-}
-.bf-inner {
-  max-width: 1140px;
-  margin: 0 auto;
-  padding: 22px 20px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-.bf-inner p {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: var(--sa-text-muted, #6b7280);
-}
-
 @media (max-width: 960px) {
   .featured-card {
     grid-template-columns: 1fr;

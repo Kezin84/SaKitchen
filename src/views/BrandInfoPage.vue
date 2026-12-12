@@ -5,6 +5,7 @@ import { getOneSheet } from '@/config/api'
 import { resolveBrandAssets, buildSeoJsonLdGraph } from '@/utils/brandAssets.js'
 import { normalizeThemeConfig, buildStorefrontThemeVars } from '@/utils/storefrontTheme.js'
 import { DEFAULT_INDEX_ROBOTS } from '@/utils/catalogSeo.js'
+import SiteFooter from '@/components/SiteFooter.vue'
 
 const SA_THEME_MODE_KEY = 'SA_THEME_MODE'
 const route = useRoute()
@@ -417,6 +418,13 @@ watch(() => route.path, applySeoMeta)
         </div>
       </section>
     </main>
+
+    <!-- SHARED 3-COLUMN SITE FOOTER -->
+    <SiteFooter
+      :brand="brand"
+      max-width="960px"
+      :current-section="isContactPage ? 'contact' : 'about'"
+    />
   </div>
 </template>
 
@@ -425,6 +433,8 @@ watch(() => route.path, applySeoMeta)
   min-height: 100vh;
   background: var(--sa-bg, #f6f8fa);
   color: var(--sa-text, #1f2937);
+  display: flex;
+  flex-direction: column;
 }
 .entity-page.theme-light {
   --sa-bg: #f6f8fa;
@@ -545,9 +555,11 @@ watch(() => route.path, applySeoMeta)
 }
 
 .ep-main {
+  width: 100%;
   max-width: 960px;
   margin: 0 auto;
-  padding: 20px 16px 48px;
+  padding: 20px 16px 32px;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 18px;

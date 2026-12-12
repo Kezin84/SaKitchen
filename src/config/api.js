@@ -38,7 +38,10 @@ import {
   slugifyVi,
   normalizeBlogPost,
   normalizeBlogCategory,
+  normalizeBlogSidebarConfig,
+  compactPostSidebarOverride,
   compareBlogPosts,
+  extractTocAndInjectHeadingIds,
   analyzePostSeo,
   sanitizeBlogHtml,
   parseTags,
@@ -3864,6 +3867,13 @@ async function saveDisplayConfig(body = {}) {
         ? normalizeThemeConfig(existingRow.themeConfig)
         : normalizeThemeConfig(null)
 
+  const nextBlogSidebarConfig =
+    d.blogSidebarConfig !== undefined
+      ? normalizeBlogSidebarConfig(d.blogSidebarConfig)
+      : existingRow.blogSidebarConfig
+        ? normalizeBlogSidebarConfig(existingRow.blogSidebarConfig)
+        : normalizeBlogSidebarConfig(null)
+
   const payload = sanitizeRow({
     ID: 'main',
     categoryOrder: nextCategoryOrder,
@@ -3873,6 +3883,7 @@ async function saveDisplayConfig(body = {}) {
     toppingGroups: nextToppingGroups,
     productSortMode: nextProductSortMode,
     themeConfig: nextThemeConfig,
+    blogSidebarConfig: nextBlogSidebarConfig,
     updatedAt: Date.now(),
   })
 
@@ -5023,6 +5034,26 @@ async function upsertOpenTime(data = {}) {
   const target =
     (data.ID && entries.find((e) => s(e.row.ID) === s(data.ID))) || entries[0] || null
 
+  const compactSidebarOverride = compactPostSidebarOverride(normalized.Sidebar_Override)
+  const syncedFeaturedMode =
+    compactSidebarOverride.featured?.mode === 'hidden'
+      ? 'hidden'
+      : compactSidebarOverride.featured?.mode === 'custom'
+        ? compactSidebarOverride.featured.source === 'manual'
+          ? 'manual'
+          : 'auto'
+        : 'global'
+  const syncedFeaturedTitle =
+    compactSidebarOverride.featured?.mode === 'custom'
+      ? compactSidebarOverride.featured.title || ''
+      : ''
+  const syncedFeaturedIds =
+    compactSidebarOverride.featured?.mode === 'custom' &&
+    compactSidebarOverride.featured.source === 'manual' &&
+    Array.isArray(compactSidebarOverride.featured.postIds)
+      ? compactSidebarOverride.featured.postIds
+      : []
+
   const rowPayload = sanitizeRow({
     ID: s(data.ID || target?.row?.ID || genShortId()),
     thoi_gian_hoat_dong_shop: s(data.thoi_gian_hoat_dong_shop).trim(),
@@ -5271,6 +5302,41 @@ async function upsertBlogPost(body) {
   const normalized = normalizeBlogPost(draftForNormalize)
   const seoReport = analyzePostSeo(normalized)
 
+  // Keep only TOC overrides/hidden IDs that still correspond to headings in the post
+  const validHeadingIds = new Set(
+    extractTocAndInjectHeadingIds(normalized.Content_HTML, { maxLevel: 4 }).allTocItems.map(
+      (item) => item.id,
+    ),
+  )
+  const prunedCustomLabels = {}
+  for (const [key, val] of Object.entries(normalized.TOC_Custom_Labels || {})) {
+    const cleanVal = String(val || '').trim()
+    if (validHeadingIds.has(key) && cleanVal) {
+      prunedCustomLabels[key] = cleanVal
+    }
+  }
+  const prunedHiddenIds = (normalized.TOC_Hidden_Ids || []).filter((id) => validHeadingIds.has(id))
+
+  const compactSidebarOverride = compactPostSidebarOverride(normalized.Sidebar_Override)
+  const syncedFeaturedMode =
+    compactSidebarOverride.featured?.mode === 'hidden'
+      ? 'hidden'
+      : compactSidebarOverride.featured?.mode === 'custom'
+        ? compactSidebarOverride.featured.source === 'manual'
+          ? 'manual'
+          : 'auto'
+        : 'global'
+  const syncedFeaturedTitle =
+    compactSidebarOverride.featured?.mode === 'custom'
+      ? compactSidebarOverride.featured.title || ''
+      : ''
+  const syncedFeaturedIds =
+    compactSidebarOverride.featured?.mode === 'custom' &&
+    compactSidebarOverride.featured.source === 'manual' &&
+    Array.isArray(compactSidebarOverride.featured.postIds)
+      ? compactSidebarOverride.featured.postIds
+      : []
+
   const rowPayload = sanitizeRow({
     ID: normalized.ID,
     Title: normalized.Title,
@@ -5299,6 +5365,14 @@ async function upsertBlogPost(body) {
     TOC_Max_Level: normalized.TOC_Max_Level,
     TOC_Default_Open: normalized.TOC_Default_Open,
     TOC_Title: normalized.TOC_Title,
+    TOC_Count_Label: normalized.TOC_Count_Label,
+    TOC_Show_Count: normalized.TOC_Show_Count,
+    TOC_Custom_Labels: prunedCustomLabels,
+    TOC_Hidden_Ids: prunedHiddenIds,
+    Sidebar_Featured_Mode: syncedFeaturedMode,
+    Sidebar_Featured_Title: syncedFeaturedTitle,
+    Sidebar_Featured_Ids: syncedFeaturedIds,
+    Sidebar_Override: compactSidebarOverride,
     Pinned: normalized.Pinned,
     Sort_order: normalized.Sort_order,
     SEO_Score: seoReport.score,
@@ -5448,6 +5522,12 @@ async function deleteBlogPost(body) {
   return deleteById('blog_posts', body.ID)
 }
 
+async function saveBlogSidebarConfig(body = {}) {
+  const nextConfig = normalizeBlogSidebarConfig(body.data || body)
+  await saveDisplayConfig({ data: { blogSidebarConfig: nextConfig } })
+  return { success: true, data: nextConfig }
+}
+
 /* =========================================================
  * UNIFIED ACTION DISPATCHER
  * ========================================================= */
@@ -5515,6 +5595,7 @@ const ACTION_HANDLERS = {
   deleteBlogPost,
   upsertBlogCategory,
   deleteBlogCategory,
+  saveBlogSidebarConfig,
 }
 
 export async function saveDiscountSettlementPeriod(payload = {}) {
